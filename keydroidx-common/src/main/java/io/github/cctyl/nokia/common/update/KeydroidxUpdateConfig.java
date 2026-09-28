@@ -78,6 +78,15 @@ public final class KeydroidxUpdateConfig {
         while (s.startsWith("/")) {
             s = s.substring(1);
         }
+        // 剥离 query / fragment：否则 ".../a/b?tab=readme" 会把 "b?tab=readme" 当成仓库名拼进 API 路径
+        int queryIdx = s.indexOf('?');
+        if (queryIdx >= 0) {
+            s = s.substring(0, queryIdx);
+        }
+        int fragmentIdx = s.indexOf('#');
+        if (fragmentIdx >= 0) {
+            s = s.substring(0, fragmentIdx);
+        }
         // 去掉尾部路径（issues 等）：只保留前两段
         String[] segs = s.split("/");
         if (segs.length < 2) {

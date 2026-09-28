@@ -215,6 +215,16 @@ public class KeydroidxFontManager {
             if (fileName == null) {
                 fileName = "font_" + System.currentTimeMillis() + ".ttf";
             }
+            // 净化外部 Provider 提供的 DISPLAY_NAME：先取最后一段路径，再剔除 ".."，
+            // 否则形如 "../../databases/x" 的名字会越出 fonts 目录（路径穿越/覆盖任意文件）。
+            int sepIdx = Math.max(fileName.lastIndexOf('/'), fileName.lastIndexOf('\\'));
+            if (sepIdx >= 0) {
+                fileName = fileName.substring(sepIdx + 1);
+            }
+            fileName = fileName.replace("..", "").trim();
+            if (fileName.isEmpty()) {
+                fileName = "font_" + System.currentTimeMillis() + ".ttf";
+            }
 
             File fontDir = new File(context.getFilesDir(), "fonts");
             if (!fontDir.exists()) {

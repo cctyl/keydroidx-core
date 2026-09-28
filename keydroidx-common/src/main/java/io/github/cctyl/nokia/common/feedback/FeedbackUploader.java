@@ -303,7 +303,9 @@ public final class FeedbackUploader {
     private static String relativePath(File root, File f) throws IOException {
         String rp = root.getCanonicalPath();
         String fp = f.getCanonicalPath();
-        String rel = fp.startsWith(rp) ? fp.substring(rp.length()) : fp;
+        // 文件解析到 root 之外（如符号链接）时不能回退成完整绝对路径——会泄漏客户端目录结构，
+        // 与下方 catch (IOException) 分支保持一致，回退为文件名本身。
+        String rel = fp.startsWith(rp) ? fp.substring(rp.length()) : File.separator + f.getName();
         rel = rel.replace('\\', '/');
         return rel.startsWith("/") ? rel.substring(1) : rel;
     }

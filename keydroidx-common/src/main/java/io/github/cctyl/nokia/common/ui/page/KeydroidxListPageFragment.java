@@ -173,8 +173,11 @@ public abstract class KeydroidxListPageFragment extends KeydroidxPageFragment {
      */
     protected void constrainScrollHeight(@NonNull View root, @NonNull ScrollView scroll) {
         root.post(() -> {
-            View parent = (View) root.getParent();
-            if (!(parent instanceof View)) return;
+            // 先按 ViewParent 取，再 instanceof 判断后强转：
+            // 直接 (View) 强转会在父级不是 View（如已挂到 ViewRootImpl）时先抛 ClassCastException。
+            android.view.ViewParent parentRef = root.getParent();
+            if (!(parentRef instanceof View)) return;
+            View parent = (View) parentRef;
             int panelH = parent.getHeight();
             float scale = root.getScaleX();
             if (scale <= 0) scale = 1;

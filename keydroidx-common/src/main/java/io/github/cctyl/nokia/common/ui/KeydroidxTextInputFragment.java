@@ -138,6 +138,12 @@ public class KeydroidxTextInputFragment extends KeydroidxPageFragment {
     /** 设置按 UTF-8 字节数限制（0 表示不限制）。 */
     public KeydroidxTextInputFragment setMaxBytes(int maxBytes) {
         this.maxBytes = maxBytes;
+        // onCreate() 会无条件从 arguments 重新读取 maxBytes，只改字段会被覆盖（静默 no-op），
+        // 因此这里必须同步写回 Bundle。
+        Bundle args = getArguments();
+        if (args != null) {
+            args.putInt(ARG_MAX_BYTES, maxBytes);
+        }
         return this;
     }
 

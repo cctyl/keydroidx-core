@@ -77,7 +77,7 @@ public class KeydroidxIcons {
     public static final String POWER_SETTINGS = "\uE8AC";    // power_settings_new
     public static final String SYNC = "\uE627";              // sync
     public static final String CLOUD = "\uE2BD";             // cloud
-    public static final String CLOUD_OFF = "\uE2C0";         // cloud_off
+    public static final String CLOUD_OFF = "\uE2C1";         // cloud_off
     public static final String CLOUD_UPLOAD = "\uE2C3";      // cloud_upload
     public static final String CLOUD_DOWNLOAD = "\uE2C0";    // cloud_download
 
@@ -116,8 +116,8 @@ public class KeydroidxIcons {
     public static final String WIFI = "\uE63E";              // wifi
     public static final String WIFI_OFF = "\uE648";          // wifi_off
     public static final String BLUETOOTH = "\uE1A7";         // bluetooth
-    public static final String BLUETOOTH_OFF = "\uE1AF";     // bluetooth_disabled
-    public static final String DATA_USAGE = "\uE1AF";        // network_cell
+    public static final String BLUETOOTH_OFF = "\uE1A9";     // bluetooth_disabled
+    public static final String DATA_USAGE = "\uE1AF";        // data_usage
     public static final String AIRPLANE_MODE = "\uE195";     // airplanemode_active
     public static final String BRIGHTNESS_HIGH = "\uE1AC";   // brightness_high
     public static final String BRIGHTNESS_MEDIUM = "\uE1AD"; // brightness_medium

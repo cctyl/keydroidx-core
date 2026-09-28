@@ -18,6 +18,7 @@
         <!-- 通用反馈页：宿主 APP 自行决定入口并跳转 -->
         <activity
             android:name="io.github.cctyl.nokia.keycore.ui.KeydroidxTextInputActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
         <activity

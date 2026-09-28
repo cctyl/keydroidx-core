@@ -98,10 +98,17 @@ public final class KeydroidxInstall {
                 return;
             }
 
+            // app_version 缺失时：去重判断必然失效，且上报成功后 putString(KEY_LAST_VERSION, null)
+            // 等价于移除该键，会导致每次启动都重复上报。与 androidId == null 同样处理：放弃本次上报。
+            if (cfg.appVersion == null || cfg.appVersion.trim().isEmpty()) {
+                KeydroidxLog.w(TAG, "reportOnce aborted: app_version unavailable");
+                return;
+            }
+
             String lastId = prefs(context).getString(KEY_LAST_ANDROID_ID, null);
             String lastVer = prefs(context).getString(KEY_LAST_VERSION, null);
             // 同一台设备、同一版本已上报过 → 跳过
-            if (androidId.equals(lastId) && cfg.appVersion != null && cfg.appVersion.equals(lastVer)) {
+            if (androidId.equals(lastId) && cfg.appVersion.equals(lastVer)) {
                 return;
             }
 

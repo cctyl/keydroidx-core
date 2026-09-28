@@ -92,6 +92,14 @@ public class KeydroidxFeedback {
             }
             return;
         }
+        // contact 是协议必填项（服务端要求 1~100 字符），空值会变成一条无效反馈，提前拦截。
+        if (contact == null || contact.trim().isEmpty()) {
+            KeydroidxLog.w(TAG, "submit aborted: contact is required but was null/empty");
+            if (callback != null) {
+                callback.onResult(false);
+            }
+            return;
+        }
 
         File logDir = resolveLogDir(context);
 

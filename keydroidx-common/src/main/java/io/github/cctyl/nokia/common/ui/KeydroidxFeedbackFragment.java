@@ -316,11 +316,14 @@ public class KeydroidxFeedbackFragment extends KeydroidxPageFragment {
                     @Override
                     public void onResult(boolean success) {
                         submitting = false;
+                        // 回调可能在用户退出（Fragment 已 detach）之后到达，
+                        // 此时 requireContext()/requireActivity() 会抛 IllegalStateException，故先判断。
+                        if (!isAdded()) return;
                         valSubmit.setText("提 交 反 馈");
                         Toast.makeText(requireContext(),
                                 success ? "感谢反馈！" : "提交失败，请稍后重试",
                                 Toast.LENGTH_SHORT).show();
-                        if (success && isAdded()) {
+                        if (success) {
                             requireActivity().finish();
                         }
                     }
@@ -340,7 +343,11 @@ public class KeydroidxFeedbackFragment extends KeydroidxPageFragment {
         if (v != null) {
             applyRowBackground(focusRow, true);
             v.requestFocus();
-            smoothScrollToVisible((ScrollView) getView().findViewById(R.id.feedbackScroll), v);
+            // getView() 在视图已销毁（Fragment 被弹出/宿主销毁）时返回 null，需判空。
+            View rootView = getView();
+            if (rootView != null) {
+                smoothScrollToVisible((ScrollView) rootView.findViewById(R.id.feedbackScroll), v);
+            }
         }
     }
 

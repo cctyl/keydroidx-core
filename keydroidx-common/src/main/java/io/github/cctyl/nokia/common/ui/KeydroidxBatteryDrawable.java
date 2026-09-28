@@ -163,7 +163,7 @@ public class KeydroidxBatteryDrawable extends Drawable {
             barColor = COLOR_NORMAL;
         }
 
-        // 充电中显示亮绿。
+        // 充电中显示亮绿（含低电量：充电即意味着正在补电，绿色比红色更符合用户直觉）。
         if (isCharging) {
             barColor = COLOR_CHARGING;
         }

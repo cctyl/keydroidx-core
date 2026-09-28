@@ -55,7 +55,9 @@ public class KeydroidxTextInputActivity extends KeydroidxBaseActivity {
 
     @Override
     protected void onInitViews() {
-        if (getSupportFragmentManager().findFragmentById(io.github.cctyl.nokia.common.R.id.midPanel) == null) {
+        KeydroidxTextInputFragment page = (KeydroidxTextInputFragment) getSupportFragmentManager()
+                .findFragmentById(io.github.cctyl.nokia.common.R.id.midPanel);
+        if (page == null) {
             Intent it = getIntent();
             String title = it.getStringExtra(EXTRA_TITLE);
             String hint = it.getStringExtra(EXTRA_HINT);
@@ -64,18 +66,20 @@ public class KeydroidxTextInputActivity extends KeydroidxBaseActivity {
             int maxBytes = it.getIntExtra(EXTRA_MAX_BYTES, 0);
             boolean multiline = it.getBooleanExtra(EXTRA_MULTILINE, true);
 
-            KeydroidxTextInputFragment page = KeydroidxTextInputFragment.newInstance(
+            page = KeydroidxTextInputFragment.newInstance(
                     title == null ? "输入" : title, text, hint, multiline, maxChars, maxBytes);
-            page.setOnConfirmListener(result -> {
-                confirmed = true;
-                setResult(RESULT_OK, new Intent().putExtra(RESULT_TEXT, result));
-                finish();
-            });
 
             getSupportFragmentManager().beginTransaction()
                     .replace(io.github.cctyl.nokia.common.R.id.midPanel, page)
                     .commitNow();
         }
+        // 监听器必须无条件重挂：Activity 重建后 FragmentManager 会恢复已有 Fragment，
+        // 若只在 page == null 分支挂载，确认键会打在已销毁的旧 Activity 实例上（setResult/finish 失效）。
+        page.setOnConfirmListener(result -> {
+            confirmed = true;
+            setResult(RESULT_OK, new Intent().putExtra(RESULT_TEXT, result));
+            finish();
+        });
         refreshPageBar();
     }
 

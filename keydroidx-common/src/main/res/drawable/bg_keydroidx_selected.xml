@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid
-        android:color="#2196F3"
-        android:alpha="102" />
+    <!-- 半透明选中底色：<solid> 不支持 android:alpha（会被忽略或被钳制为 1.0 = 全不透明），
+         透明度必须写进颜色的 ARGB（0x66 ≈ 102/255，约 40%），与 bg_keydroidx_selected_dark.xml 写法一致 -->
+    <solid android:color="#662196F3" />
     <corners android:radius="4dp" />
 </shape>

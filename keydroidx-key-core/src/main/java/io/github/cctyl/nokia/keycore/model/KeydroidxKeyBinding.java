@@ -167,8 +167,15 @@ public class KeydroidxKeyBinding {
 
     public synchronized KeydroidxKeyBinding clone() {
         KeydroidxKeyBinding copy = new KeydroidxKeyBinding();
+        // 构造器已灌入默认绑定，必须先清空：否则源对象中被解绑（keyCode = -1）的动作
+        // 会因 bind() 的 keyCode > 0 守卫而被跳过，副本里仍保留默认键，
+        // 使 clone 变成"默认值 + 原值"的合并结果，而非忠实副本。
+        copy.clear();
         for (int i = 0; i < KeydroidxKeyAction.ACTION_KEYS.length; i++) {
-            copy.bind(i, this.getKeyCode(i));
+            int kc = this.getKeyCode(i);
+            if (kc > 0) {
+                copy.bind(i, kc);
+            }
         }
         return copy;
     }

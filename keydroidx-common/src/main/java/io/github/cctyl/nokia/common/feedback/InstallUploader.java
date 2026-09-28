@@ -151,6 +151,16 @@ public final class InstallUploader {
     public static String buildInstallJson(String appName, String appVersion,
                                           String androidId, Map<String, Object> extras)
             throws org.json.JSONException {
+        // 必填项先做防御性校验：take() 会把 null 归一为 ""，空串会被服务端判为协议违规（封 IP 1 小时）。
+        if (appName == null || appName.trim().isEmpty()) {
+            throw new IllegalArgumentException("app must not be null or empty");
+        }
+        if (appVersion == null || appVersion.trim().isEmpty()) {
+            throw new IllegalArgumentException("app_version must not be null or empty");
+        }
+        if (androidId == null || androidId.trim().isEmpty()) {
+            throw new IllegalArgumentException("android_id must not be null or empty");
+        }
         JSONObject j = new JSONObject();
         // ---- 必填 7 个 ----
         j.put("app", take(appName, 32));

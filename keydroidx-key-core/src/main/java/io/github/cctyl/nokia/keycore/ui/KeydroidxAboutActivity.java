@@ -6,6 +6,8 @@ import android.os.Bundle;
 
 import androidx.annotation.Nullable;
 
+import java.io.Serializable;
+
 import io.github.cctyl.nokia.common.ui.about.KeydroidxAboutConfig;
 import io.github.cctyl.nokia.common.ui.about.KeydroidxAboutFragment;
 
@@ -35,7 +37,11 @@ public class KeydroidxAboutActivity extends KeydroidxBaseActivity {
         if (getSupportFragmentManager().findFragmentById(io.github.cctyl.nokia.common.R.id.midPanel) == null) {
             KeydroidxAboutConfig config = null;
             if (getIntent() != null && getIntent().hasExtra(EXTRA_CONFIG)) {
-                config = (KeydroidxAboutConfig) getIntent().getSerializableExtra(EXTRA_CONFIG);
+                // extra 可能缺失或类型不符（跨版本调用），裸强转会抛 ClassCastException 崩溃。
+                Serializable extra = getIntent().getSerializableExtra(EXTRA_CONFIG);
+                if (extra instanceof KeydroidxAboutConfig) {
+                    config = (KeydroidxAboutConfig) extra;
+                }
             }
             getSupportFragmentManager().beginTransaction()
                     .replace(io.github.cctyl.nokia.common.R.id.midPanel, KeydroidxAboutFragment.newInstance(config))

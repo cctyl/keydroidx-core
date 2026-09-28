@@ -130,6 +130,10 @@ public class KeydroidxKeyWizardActivity extends AppCompatActivity {
     }
 
     private void nextStep() {
+        // 捕获按键后会 postDelayed(600ms) 触发本方法；若这 600ms 内用户点了"跳过"，
+        // 不清理挂起回调会导致本方法连续执行两次（最后一步会重复 finishWizard，
+        // 造成 save() 与 reloadAsync() 各跑两遍）。
+        handler.removeCallbacksAndMessages(null);
         currentStepIndex++;
         updateUi();
     }

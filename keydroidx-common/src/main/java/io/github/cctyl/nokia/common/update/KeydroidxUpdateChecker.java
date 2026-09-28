@@ -251,7 +251,9 @@ public final class KeydroidxUpdateChecker {
             }
 
             InputStream in = conn.getInputStream();
-            StringBuilder sb = new StringBuilder();
+            // 必须整体读完再一次性按 UTF-8 解码：逐块 new String(buf,0,n,UTF_8) 会把
+            // 正好跨 8KB 块边界的多字节字符（Release 正文里的中文）解成替换字符 U+FFFD。
+            java.io.ByteArrayOutputStream body = new java.io.ByteArrayOutputStream();
             byte[] buf = new byte[8192];
             int total = 0;
             int n;
@@ -260,9 +262,9 @@ public final class KeydroidxUpdateChecker {
                 if (total > MAX_BODY) {
                     throw new IllegalStateException("response too large");
                 }
-                sb.append(new String(buf, 0, n, StandardCharsets.UTF_8));
+                body.write(buf, 0, n);
             }
-            return sb.toString();
+            return new String(body.toByteArray(), StandardCharsets.UTF_8);
         } finally {
             if (conn != null) {
                 try {

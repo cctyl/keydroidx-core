@@ -184,7 +184,7 @@
             android:layout_height="wrap_content"
             android:lineSpacingExtra="2dp"
             android:padding="8dp"
-            android:text="提交将附带设备信息（品牌/型号/内存等）用于问题定位，不涉及个人隐私数据。"
+            android:text="提交将附带设备信息（品牌/型号/内存等）与你填写的联系方式，仅用于问题定位与回访，不作其他用途。"
             android:textColor="#999999"
             android:textSize="@dimen/keydroidx_font_caption" />
 

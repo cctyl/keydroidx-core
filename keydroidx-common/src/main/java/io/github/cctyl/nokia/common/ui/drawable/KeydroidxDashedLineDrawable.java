@@ -51,8 +51,11 @@ public class KeydroidxDashedLineDrawable extends Drawable {
     public void draw(@NonNull Canvas canvas) {
         int left = getBounds().left;
         int right = getBounds().right;
+        int top = getBounds().top;
         int h = getBounds().height();
-        float y = h / 2f - 0.5f;            // 纵向居中（dotPx 通常 1~3px，对齐半像素可更清晰）
+        // 纵向居中：必须叠加 bounds.top（否则带 top 偏移的 bounds 会整体画高），
+        // 且居中量要减去点自身高度，才能适配 dotPx > 1 的情况（旧式 h/2-0.5 仅对 1px 点成立）。
+        float y = top + (h - mDotPx) / 2f;
         float step = mDotPx + mGapPx;
         float x = left;
 

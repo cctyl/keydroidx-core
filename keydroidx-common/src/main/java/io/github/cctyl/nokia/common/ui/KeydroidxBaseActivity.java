@@ -367,7 +367,8 @@ public abstract class KeydroidxBaseActivity extends AppCompatActivity implements
             }
         };
         IntentFilter filter = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
-        registerReceiver(batteryReceiver, filter);
+        // 只注册一次并直接取粘性广播；重复 registerReceiver 会让 onReceive 双触发，
+        // 且 unregisterBatteryReceiver() 只注销一次，会留下无法注销的注册。
         Intent sticky = registerReceiver(batteryReceiver, filter);
         if (sticky != null) {
             updateBatteryInfo(sticky);
