@@ -163,6 +163,10 @@ public final class MiniShizukuClient {
             OutputStream out = socket.getOutputStream();
             out.write((k + "|" + MiniShizukuConst.PREFIX_OUTPUT + command + "\n").getBytes(UTF8));
             out.flush();
+            // 必须设置读超时：输出以 EXIT: 结尾才结束，否则服务端卡死/半截响应时
+            // 下方的 readLine 循环会永久阻塞调用线程。命令本身可能较慢（pm、dumpsys 等），
+            // 故与 fetchSnapshotOnce 一致放宽到 15s，避免慢命令被误判为失败。
+            socket.setSoTimeout(Math.max(MiniShizukuConst.READ_TIMEOUT, 15000));
 
             BufferedReader reader = new BufferedReader(
                     new InputStreamReader(socket.getInputStream(), UTF8));

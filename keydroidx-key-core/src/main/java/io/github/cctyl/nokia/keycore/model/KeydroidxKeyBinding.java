@@ -63,6 +63,18 @@ public class KeydroidxKeyBinding {
 
     public synchronized void bind(int action, int keyCode) {
         if (keyCode <= 0) return;
+        // 双向表必须同步清理，否则改绑后会残留陈旧映射：
+        // ① 本 action 原先绑定的 keyCode 仍指向本 action（resolveAction 命中旧键）；
+        // ② 本 keyCode 原先指向的 action 仍持有本 keyCode（getKeyCode 与 resolveAction 不一致，
+        //    会被 save() 写回本地配置后放大为两条 action 同键）。
+        int oldKeyCode = actionToKeyCode.get(action, -1);
+        if (oldKeyCode > 0 && oldKeyCode != keyCode) {
+            keyCodeToAction.delete(oldKeyCode);
+        }
+        int oldAction = keyCodeToAction.get(keyCode, -1);
+        if (oldAction >= 0 && oldAction != action) {
+            actionToKeyCode.delete(oldAction);
+        }
         actionToKeyCode.put(action, keyCode);
         keyCodeToAction.put(keyCode, action);
     }

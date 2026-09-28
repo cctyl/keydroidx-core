@@ -21,7 +21,10 @@ import javax.crypto.spec.SecretKeySpec;
 import io.github.cctyl.nokia.common.log.KeydroidxLog;
 
 /**
- * HTTP 日志上传与意见反馈客户端实现（纯 Java 1.8，零第三方依赖）。
+ * HTTP 日志上传与意见反馈客户端实现（Android 侧，除 {@code org.json} 外无第三方依赖）。
+ *
+ * <p>注意：{@link #buildMetaJson} 会读取 {@code android.os.Build.VERSION.RELEASE} 作为
+ * os_version，故本类依赖 Android 运行时，不能直接搬到纯 JVM 环境复用。</p>
  *
  * <p>请求签名、请求头与报文格式全部在本类内部完成，不对外暴露。</p>
  */

@@ -7,6 +7,7 @@ import android.os.Build;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.RequiresApi;
 import androidx.core.content.ContextCompat;
 
 import com.hjq.permissions.OnPermissionCallback;
@@ -43,6 +44,9 @@ public final class KeydroidxPermissionManager {
     public static final String PERMISSION_GET_INSTALLED_APPS = "android.permission.GET_INSTALLED_APPS";
 
     private KeydroidxPermissionManager() {}
+
+    /** 自研/厂商专有权限申请的结果请求码（与系统权限框回调配对）。 */
+    private static final int REQ_CODE_CUSTOM_PERMISSIONS = 999;
 
     /**
      * 判断指定权限是否已被授予。
@@ -281,27 +285,126 @@ public final class KeydroidxPermissionManager {
     private static void requestCustomPermissions(@NonNull Activity activity,
                                                  @NonNull List<String> permissions,
                                                  @NonNull OnPermissionCallback callback) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            activity.requestPermissions(permissions.toArray(new String[0]), 999);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            // API 23 以下无运行时权限机制，dangerous 权限安装时已授予
+            callback.onGranted(permissions, true);
+            return;
         }
-        // 原生回调难以无侵入挂载，根据当前授权状态回调
+        // 原生 requestPermissions 的结果由 framework 的 onActivityResult 管线派发给
+        // 已附加的 framework Fragment（Activity#dispatchRequestPermissionsResultToFragment），
+        // 与宿主是否为 FragmentActivity、是否重写 onRequestPermissionsResult 均无关，
+        // 因此对任意宿主 Activity 都生效，无需侵入宿主。
+        try {
+            PermissionResultFragment.request(activity, permissions, callback);
+        } catch (Throwable t) {
+            KeydroidxLog.w(TAG, "挂载权限结果 Fragment 失败，降级为状态检查", t);
+            checkCustomPermissionsByState(activity, permissions, callback);
+        }
+    }
+
+    /**
+     * 兜底路径：仅当结果 Fragment 无法挂载时使用，延迟读取当前授权状态。
+     * <p>注意：这只是「不静默丢弃回调」的保底措施，精度低于 {@link PermissionResultFragment}。
+     */
+    private static void checkCustomPermissionsByState(@NonNull Activity activity,
+                                                      @NonNull List<String> permissions,
+                                                      @NonNull OnPermissionCallback callback) {
         activity.getWindow().getDecorView().postDelayed(() -> {
-            boolean allGranted = true;
             for (String p : permissions) {
                 // ContextCompat 内部按 API 级别分派：API 23+ 走 checkSelfPermission，
                 // 低于 23（如 Android 4.4）直接返回已授权。禁止直接调用
                 // Activity#checkSelfPermission（API 23+，minSdk=19 上会 NoSuchMethodError）。
                 if (ContextCompat.checkSelfPermission(activity, p) != PackageManager.PERMISSION_GRANTED) {
-                    allGranted = false;
-                    break;
+                    callback.onDenied(permissions, false);
+                    return;
                 }
             }
-            if (allGranted) {
-                callback.onGranted(permissions, true);
-            } else {
-                callback.onDenied(permissions, false);
-            }
+            callback.onGranted(permissions, true);
         }, 300);
+    }
+
+    /**
+     * 无界面 Fragment：仅用于接收系统 {@code onRequestPermissionsResult} 回调。
+     * <p>拿到结果后立即移除自身并把结果转发给调用方，替代原先「固定 300ms 轮询状态」的
+     * 错误做法（系统权限框是异步的，300ms 内用户通常尚未操作，必然误报 onDenied）。
+     * <p>使用 framework {@code android.app.Fragment}：其权限结果由 {@code android.app.Activity}
+     * 的 onActivityResult 管线直接派发到 {@link #onRequestPermissionsResult}，不依赖宿主为
+     * FragmentActivity、也不依赖宿主是否回调 super，因此对任意宿主 Activity 都生效。
+     *
+     * <p><b>仅供内部使用</b>：Fragment 需由系统在 Activity 重建时反射实例化，
+     * 因此必须为 public 且提供 public 无参构造，请勿在外部引用本类。
+     */
+    @RequiresApi(Build.VERSION_CODES.M)
+    @SuppressWarnings("deprecation")
+    public static final class PermissionResultFragment extends android.app.Fragment {
+
+        private static final String FRAGMENT_TAG = "keydroidx-permission-result";
+
+        /** 反射重建所需的无参构造，业务参数一律通过静态工厂注入。 */
+        public PermissionResultFragment() {
+        }
+
+        private OnPermissionCallback callback;
+        private List<String> requested = new ArrayList<>();
+
+        static void request(@NonNull Activity activity,
+                            @NonNull List<String> permissions,
+                            @NonNull OnPermissionCallback callback) {
+            PermissionResultFragment fragment = new PermissionResultFragment();
+            fragment.callback = callback;
+            fragment.requested = new ArrayList<>(permissions);
+            activity.getFragmentManager()
+                    .beginTransaction()
+                    .add(fragment, FRAGMENT_TAG)
+                    .commitAllowingStateLoss();
+            // 必须确保事务已执行、Fragment 已附加，否则结果不会派发回来
+            activity.getFragmentManager().executePendingTransactions();
+            fragment.requestPermissions(permissions.toArray(new String[0]),
+                    REQ_CODE_CUSTOM_PERMISSIONS);
+        }
+
+        @Override
+        public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions,
+                                               @NonNull int[] grantResults) {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+            if (requestCode != REQ_CODE_CUSTOM_PERMISSIONS) {
+                return;
+            }
+            OnPermissionCallback cb = consume();
+            if (cb == null) {
+                return;
+            }
+            List<String> denied = new ArrayList<>();
+            for (int i = 0; i < permissions.length; i++) {
+                if (i >= grantResults.length
+                        || grantResults[i] != PackageManager.PERMISSION_GRANTED) {
+                    denied.add(permissions[i]);
+                }
+            }
+            if (denied.isEmpty()) {
+                cb.onGranted(new ArrayList<>(requested), true);
+            } else {
+                cb.onDenied(denied, false);
+            }
+        }
+
+        /** 取出并置空回调（保证只回调一次），同时把自己从 FragmentManager 移除。 */
+        private OnPermissionCallback consume() {
+            OnPermissionCallback cb = callback;
+            callback = null;
+            if (cb == null) {
+                return null;
+            }
+            try {
+                android.app.FragmentManager fm = getFragmentManager();
+                if (fm != null) {
+                    fm.beginTransaction().remove(this).commitAllowingStateLoss();
+                }
+            } catch (Throwable ignored) {
+                // 资源清理路径（AGENTS.md 例外 3）：移除失败不影响结果回调
+            }
+            return cb;
+        }
     }
 
     /**

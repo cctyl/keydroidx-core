@@ -14,7 +14,9 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -68,6 +70,8 @@ public class KeydroidxClient implements ThemeProvider {
     private String currentFontId = KeydroidxFontManager.FONT_ID_ARK_12PX;
     private float currentFontScale = 1.0f;
     private ContentObserver contentObserver;
+    /** 已注册观察者的 URI 集合（仅主线程访问）：避免每次 reload 重复注册同一 URI 造成回调放大。 */
+    private final Set<String> registeredObserverUris = new HashSet<>();
 
     /**
      * 桌面 Provider 同步专用后台线程。
@@ -328,6 +332,9 @@ public class KeydroidxClient implements ThemeProvider {
     }
 
     private void registerObserver(Uri uri) {
+        if (uri == null) {
+            return;
+        }
         if (contentObserver == null) {
             contentObserver = new ContentObserver(mainHandler) {
                 @Override
@@ -337,11 +344,18 @@ public class KeydroidxClient implements ThemeProvider {
                     reloadAsync();
                 }
             };
-            try {
-                context.getContentResolver().registerContentObserver(uri, true, contentObserver);
-            } catch (Exception e) {
-                KeydroidxLog.w(TAG, "注册 ContentObserver 失败", e);
-            }
+        }
+        // ⚠ 注册必须放在 contentObserver 判空之外：/keys 与 /settings 是两个不同 URI，
+        // 若放在 if 内，第二个 URI 永远不会被注册，桌面改主题/字体/字号将无法热同步。
+        String registeredKey = uri.toString();
+        if (registeredObserverUris.contains(registeredKey)) {
+            return;
+        }
+        try {
+            context.getContentResolver().registerContentObserver(uri, true, contentObserver);
+            registeredObserverUris.add(registeredKey);
+        } catch (Exception e) {
+            KeydroidxLog.w(TAG, "注册 ContentObserver 失败", e);
         }
     }
 

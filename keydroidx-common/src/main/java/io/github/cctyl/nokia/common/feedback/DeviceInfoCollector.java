@@ -277,10 +277,11 @@ public final class DeviceInfoCollector {
                     if (context != null) egl.eglDestroyContext(display, context);
                 } catch (Throwable ignored) {
                 }
-                try {
-                    egl.eglTerminate(display);
-                } catch (Throwable ignored) {
-                }
+                // ⚠ 禁止在此调用 eglTerminate：display 取自 EGL_DEFAULT_DISPLAY，是进程级共享的，
+                // 终止它会连带销毁进程内其他 EGL 上下文（GLSurfaceView、地图/广告 SDK 等），
+                // 导致别处渲染崩溃。此处只是临时借用，不能替整个进程做终止。
+                // eglReleaseThread() 属 EGL11 接口，Android 的 EGL10 实现未提供，故不做线程级释放：
+                // current 已解绑、自有 surface/context 已销毁，清理到此即完整。
             }
         }
     }
