@@ -1,6 +1,7 @@
 package io.github.cctyl.nokia.common.ui;
 
 import android.content.Context;
+import android.content.ContextWrapper;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -32,8 +33,15 @@ public final class KeydroidxUi {
      */
     @NonNull
     public static KeyResolver getKeyResolver(@Nullable Context context) {
-        if (context instanceof KeyResolver) {
-            return (KeyResolver) context;
+        Context cur = context;
+        while (cur instanceof ContextWrapper) {
+            if (cur instanceof KeyResolver) {
+                return (KeyResolver) cur;
+            }
+            cur = ((ContextWrapper) cur).getBaseContext();
+        }
+        if (cur instanceof KeyResolver) {
+            return (KeyResolver) cur;
         }
         return DefaultKeyResolver.INSTANCE;
     }
