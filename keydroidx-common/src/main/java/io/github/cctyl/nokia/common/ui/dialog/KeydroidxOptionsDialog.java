@@ -126,6 +126,7 @@ public class KeydroidxOptionsDialog extends Dialog {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
             window.setGravity(Gravity.BOTTOM);
+            KeydroidxDialogFocus.forceNonTouchMode(this);
         }
 
         initViews();
@@ -282,6 +283,7 @@ public class KeydroidxOptionsDialog extends Dialog {
 
     @Override
     public void show() {
+        KeydroidxDialogFocus.forceNonTouchMode(this);
         super.show();
         KeydroidxDialogFocus.forceNonTouchMode(this);
         if (getWindow() != null && getWindow().getDecorView() != null) {
