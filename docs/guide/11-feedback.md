@@ -162,7 +162,9 @@ Manifest 权限（必须）：
 宿主无需引入第三方日志框架，直接在 `Application.onCreate` 初始化：
 
 ```java
-// 1. 设置主 TAG
+// 1.（可选）设置全局默认 TAG。
+//    不调用时，init() 会自动以「应用名称」(Application label) 作为默认 TAG；
+//    仅当需要自定义（应用名过长、多进程需区分等）时才显式设置。
 KeydroidxLog.setTag("MyApp");
 
 // 2. 初始化：自动读取详细日志开关，并设置文件落盘级别（开启=DEBUG，关闭=ERROR）
@@ -170,6 +172,19 @@ KeydroidxLog.init(this);
 
 // 3. 安装崩溃落盘处理器：未捕获异常发生时，同步将堆栈刷入当日日志文件
 KeydroidxLog.installCrashHandler(this);
+```
+
+**TAG 取值规则（重要）**：日志的 TAG **不是固定值**，按以下优先级解析：
+
+1. 调用处**显式传入**的非空 TAG 优先。例如 `KeydroidxLog.d("Player", "msg")` 输出的 TAG 就是 `Player`；
+2. 调用处**不传 TAG**（使用单参数重载）或传 `null`/空串时，回退到**全局默认 TAG** —— 即 `setTag(...)` 设置的值；
+   未设置自定义 TAG（未调用 `setTag` 或已清除）时，则由 `init(this)` 自动以**应用名称**兜底。
+
+因此下面的两种写法都合法，第一个字符串参数的含义就是「本条日志的来源标识」：
+
+```java
+KeydroidxLog.d("msg");           // TAG = 全局默认 TAG（setTag 值 / 应用名称）
+KeydroidxLog.d("Player", "msg"); // TAG = "Player"（本条日志显式指定）
 ```
 
 ### 3. 详细日志级别与开关控制
@@ -244,15 +259,23 @@ import com.example.myapp.util.NLog as Log
 ```
 这样文件内部现有的 `Log.d("Tag", "msg")`、`Log.e("Tag", "msg", tr)` 会自动且无缝地重定向到 `KeydroidxLog`，全部享受等级过滤、按天轮转与文件落盘能力！
 
+> ⚠️ 注意：桥接后 `Log.d("Tag", "msg")` 中的 `"Tag"` 就是**本条日志的 TAG**，请把原调用处改成有意义的名字（如 `"Player"`），**不要保留字面量 `"Tag"`**；门面也可再加一个省略 TAG 的单参数重载，用于走全局默认 TAG（见 §2 的 TAG 取值规则）。
+
 ---
 
 ### 6. 业务代码规范打点示例
 
+第一个字符串参数是 **TAG（日志来源标识）**，请填「模块 / 类名」这类有意义的名字，**不要写死成字面量 `"Tag"`**；
+若确实不需要区分来源，可省略该参数，走全局默认 TAG（见 §2）。
+
 ```java
-KeydroidxLog.d("Player", "切换歌曲: id=1001");
-KeydroidxLog.i("Network", "请求完成: code=200");
-KeydroidxLog.w("Cache", "缓存未命中");
-KeydroidxLog.e("Auth", "登录失败", exception);
+KeydroidxLog.d("Player", "切换歌曲: id=1001");   // TAG = Player
+KeydroidxLog.i("Network", "请求完成: code=200"); // TAG = Network
+KeydroidxLog.w("Cache", "缓存未命中");           // TAG = Cache
+KeydroidxLog.e("Auth", "登录失败", exception);   // TAG = Auth
+
+// 省略 TAG → 使用全局默认 TAG（setTag 值 / 应用名称）
+KeydroidxLog.d("切换歌曲: id=1001");
 ```
 
 ### 5. 打包大小策略
@@ -362,7 +385,8 @@ KeydroidxCrashReporter.uploadPendingIfAny(this); // 上传上次遗留的报告 
 - **已知盲区：被 `catch` 且不打日志的异常**。标记的唯一入口是未捕获异常与 `KeydroidxLog.e(...)`，
   因此 `catch` 里静默吞掉异常（空 `catch` / 只 `printStackTrace()` / 改用 `android.util.Log`）时，
   该异常既不落盘也不会生成标记。**规范做法见上文「`catch` 块必须记一笔（强制）」一节：`catch` 分支必须 `KeydroidxLog.e/w` 记一笔**
-  （`e` 会触发自动上报，`w` 只落盘，按「是否意外/是否影响功能」选级）。
+  （`e` → 落盘 + 落「待上传」标记，触发自动上报；`w` → **不触发上报**，且**仅在详细日志开启时才落盘**
+  ——详见上文「选级与配额红线」。按「是否意外 / 是否影响功能」选级）。
   启动阶段早期崩溃、进程被系统杀死、native 崩溃（NDK SIGSEGV）、ANR 同样抓不到，属机制限制。
 
 ### 3. 排查用 API

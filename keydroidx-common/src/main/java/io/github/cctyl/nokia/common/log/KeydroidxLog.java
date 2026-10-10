@@ -47,7 +47,10 @@ public class KeydroidxLog {
     private static HandlerThread sWriteThread;
     private static WriteHandler sWriteHandler;
     private static volatile int sFileMinLevel = Log.ERROR;
-    private static volatile String sDefaultTag = DEFAULT_TAG;
+    /** {@link #setTag} 显式设置的自定义 TAG；null 表示未设置（回退到应用名）。 */
+    private static volatile String sCustomTag = null;
+    /** {@link #init} 用应用名称（Application label / 包名）推导出的 TAG；null 表示尚未 init。 */
+    private static volatile String sAppNameTag = null;
     private static volatile LogErrorMarker sErrorMarker;
 
     private static final SimpleDateFormat TIME_FORMAT =
@@ -82,6 +85,8 @@ public class KeydroidxLog {
             // attachBaseContext() 阶段 getApplicationContext() 尚为 null（Application 还未挂到 LoadedApk），
             // 此时直接用传入的 Context——它的 ContextImpl 已可用，getSharedPreferences/getExternalFilesDir 正常。
             Context appCtx = appContext(context);
+            // 记录「应用名称」推导出的 TAG，作为未自定义 TAG（或已清除自定义）时的默认值。
+            sAppNameTag = resolveAppName(appCtx);
             sLogDir = logDir;
             if (!sLogDir.exists()) {
                 sLogDir.mkdirs();
@@ -118,6 +123,23 @@ public class KeydroidxLog {
     private static Context appContext(@NonNull Context context) {
         Context appCtx = context.getApplicationContext();
         return appCtx != null ? appCtx : context;
+    }
+
+    /**
+     * 推导「应用名称」作为默认 TAG：优先取 Application label；失败时回退包名；再失败回退 {@link #DEFAULT_TAG}。
+     */
+    @NonNull
+    private static String resolveAppName(@NonNull Context appCtx) {
+        try {
+            CharSequence label = appCtx.getApplicationInfo().loadLabel(appCtx.getPackageManager());
+            if (label != null && label.length() > 0) {
+                return label.toString();
+            }
+        } catch (Throwable t) {
+            Log.w("KeydroidxLog", "resolve app name failed, fallback to package name", t);
+        }
+        String pkg = appCtx.getPackageName();
+        return (pkg != null && pkg.length() > 0) ? pkg : DEFAULT_TAG;
     }
 
     /**
@@ -184,13 +206,49 @@ public class KeydroidxLog {
         sFileMinLevel = minLevel;
     }
 
-    /** 自定义 logcat/文件统一 TAG（默认 {@value #DEFAULT_TAG}）。 */
+    /**
+     * 自定义「全局默认 TAG」：当 {@link #v}/{@link #d}/{@link #i}/{@link #w}/{@link #e} 未显式传入 TAG
+     * （调用单参数重载，或传入 null/空串）时，输出与落盘都会回退到这个值。
+     * <p>此调用是<b>可选</b>的：若不调用，{@link #init} 会自动以「应用名称」（Application label）作为默认 TAG。
+     * 显式设置后优先级高于应用名称。
+     * <p>传入 null 或空串等价于<b>清除</b>自定义值，默认 TAG 立即回退为应用名称（若尚未 {@link #init}，则为
+     * {@link #DEFAULT_TAG}）。
+     */
     public static void setTag(String t) {
-        sDefaultTag = t != null && t.length() > 0 ? t : DEFAULT_TAG;
+        sCustomTag = (t != null && t.length() > 0) ? t : null;
     }
 
+    /** 当前生效的全局默认 TAG（自定义 TAG → 应用名称 → {@link #DEFAULT_TAG}）。 */
     public static String getTag() {
-        return sDefaultTag;
+        return defaultTag();
+    }
+
+    /**
+     * 计算当前生效的全局默认 TAG：{@link #setTag} 显式设置值优先 → {@link #init} 推导的应用名称 → {@link #DEFAULT_TAG}。
+     */
+    @NonNull
+    private static String defaultTag() {
+        String custom = sCustomTag;
+        if (custom != null && custom.length() > 0) {
+            return custom;
+        }
+        String appName = sAppNameTag;
+        if (appName != null && appName.length() > 0) {
+            return appName;
+        }
+        return DEFAULT_TAG;
+    }
+
+    /**
+     * 解析最终输出 TAG：调用处显式传入的非空 tag 优先；为空则回退全局默认 TAG（见 {@link #defaultTag()}）。
+     * 返回值一定非空。
+     */
+    @NonNull
+    private static String resolveTag(String tag) {
+        if (tag != null && tag.length() > 0) {
+            return tag;
+        }
+        return defaultTag();
     }
 
     /**
@@ -243,62 +301,114 @@ public class KeydroidxLog {
     // ==========================================
     // 标准日志分发 API (Logcat + 文件持久化)
     // ==========================================
+    //
+    // TAG 解析规则（见 resolveTag）：
+    //   1) 显式传入非空 tag → 直接使用该 tag；
+    //   2) 不传 tag（单参数重载）或传入 null/空串 → 回退全局默认 TAG
+    //      （由 setTag() 设定；若从未调用 setTag，init() 会以「应用名称」自动兜底）。
+    // 因此 KeydroidxLog.d("msg") 与 KeydroidxLog.d("MyTag", "msg") 均合法。
+
+    /** 使用默认 TAG 输出 VERBOSE 日志。 */
+    public static void v(String msg) {
+        v(null, msg);
+    }
 
     public static void v(String tag, String msg) {
-        Log.v(tag, msg);
-        logToFile(Log.VERBOSE, tag, msg, null);
+        String t = resolveTag(tag);
+        Log.v(t, msg);
+        logToFile(Log.VERBOSE, t, msg, null);
     }
 
     public static void v(String tag, String msg, Throwable tr) {
-        Log.v(tag, msg, tr);
-        logToFile(Log.VERBOSE, tag, msg, tr);
+        String t = resolveTag(tag);
+        Log.v(t, msg, tr);
+        logToFile(Log.VERBOSE, t, msg, tr);
+    }
+
+    /** 使用默认 TAG 输出 DEBUG 日志。 */
+    public static void d(String msg) {
+        d(null, msg);
     }
 
     public static void d(String tag, String msg) {
-        Log.d(tag, msg);
-        logToFile(Log.DEBUG, tag, msg, null);
+        String t = resolveTag(tag);
+        Log.d(t, msg);
+        logToFile(Log.DEBUG, t, msg, null);
     }
 
     public static void d(String tag, String msg, Throwable tr) {
-        Log.d(tag, msg, tr);
-        logToFile(Log.DEBUG, tag, msg, tr);
+        String t = resolveTag(tag);
+        Log.d(t, msg, tr);
+        logToFile(Log.DEBUG, t, msg, tr);
+    }
+
+    /** 使用默认 TAG 输出 INFO 日志。 */
+    public static void i(String msg) {
+        i(null, msg);
     }
 
     public static void i(String tag, String msg) {
-        Log.i(tag, msg);
-        logToFile(Log.INFO, tag, msg, null);
+        String t = resolveTag(tag);
+        Log.i(t, msg);
+        logToFile(Log.INFO, t, msg, null);
     }
 
     public static void i(String tag, String msg, Throwable tr) {
-        Log.i(tag, msg, tr);
-        logToFile(Log.INFO, tag, msg, tr);
+        String t = resolveTag(tag);
+        Log.i(t, msg, tr);
+        logToFile(Log.INFO, t, msg, tr);
+    }
+
+    /** 使用默认 TAG 输出 WARN 日志。 */
+    public static void w(String msg) {
+        w(null, msg);
+    }
+
+    /** 使用默认 TAG 输出 WARN 日志（仅异常堆栈）。 */
+    public static void w(Throwable tr) {
+        w(null, tr);
     }
 
     public static void w(String tag, String msg) {
-        Log.w(tag, msg);
-        logToFile(Log.WARN, tag, msg, null);
+        String t = resolveTag(tag);
+        Log.w(t, msg);
+        logToFile(Log.WARN, t, msg, null);
     }
 
     public static void w(String tag, String msg, Throwable tr) {
-        Log.w(tag, msg, tr);
-        logToFile(Log.WARN, tag, msg, tr);
+        String t = resolveTag(tag);
+        Log.w(t, msg, tr);
+        logToFile(Log.WARN, t, msg, tr);
     }
 
     public static void w(String tag, Throwable tr) {
-        Log.w(tag, tr);
-        logToFile(Log.WARN, tag, "", tr);
+        String t = resolveTag(tag);
+        Log.w(t, tr);
+        logToFile(Log.WARN, t, "", tr);
+    }
+
+    /** 使用默认 TAG 输出 ERROR 日志。 */
+    public static void e(String msg) {
+        e(null, msg);
+    }
+
+    /** 使用默认 TAG 输出 ERROR 日志（仅异常堆栈）。 */
+    public static void e(Throwable tr) {
+        e(null, "", tr);
     }
 
     public static void e(String tag, String msg) {
-        Log.e(tag, msg);
-        logToFile(Log.ERROR, tag, msg, null);
-        notifyErrorMarker(LogErrorMarker.CATEGORY_ERROR, tag + ": " + msg, null);
+        String t = resolveTag(tag);
+        Log.e(t, msg);
+        logToFile(Log.ERROR, t, msg, null);
+        notifyErrorMarker(LogErrorMarker.CATEGORY_ERROR, t + ": " + msg, null);
     }
 
     public static void e(String tag, String msg, Throwable tr) {
-        Log.e(tag, msg, tr);
-        logToFile(Log.ERROR, tag, msg, tr);
-        notifyErrorMarker(LogErrorMarker.CATEGORY_ERROR, tag + ": " + msg, tr);
+        String t = resolveTag(tag);
+        Log.e(t, msg, tr);
+        logToFile(Log.ERROR, t, msg, tr);
+        notifyErrorMarker(LogErrorMarker.CATEGORY_ERROR, t + ": " + msg, tr);
     }
 
     /**
@@ -336,7 +446,7 @@ public class KeydroidxLog {
             sb.append('[').append(TIME_FORMAT.format(d)).append(']');
         }
         sb.append('[').append(levelToChar(priority)).append(']');
-        sb.append('[').append(tag != null ? tag : "App").append("] ");
+        sb.append('[').append(resolveTag(tag)).append("] ");
         if (msg != null) {
             sb.append(msg);
         }

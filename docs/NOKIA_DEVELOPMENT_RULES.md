@@ -446,7 +446,7 @@ if (decor != null) {
 - **无损渲染**：顶栏、中间内容区、底栏均采用原生物理分辨率逐像素直接光栅化绘制，`getScale()` 恒返回 `1.0f`。
 - **根宽规范**：所有 Fragment 根布局宽度统一使用 `android:layout_width="match_parent"`，由系统自然填满屏幕宽度。
 - **正比例守卫**：图标保持 1:1 正方形标准比例（如快捷栏 36×34dp、开关栏 36×32dp、网格图标 48×48dp），多余高度由壁纸与可滚动区域自然吸收。
-- **响应式均分**：功能表与百宝箱 3 列网格采用 `weight=1` 响应式均分宽度，在 240dp / 320dp / 480dp 等各种屏幕上均呈现精致规整的排布。
+- **响应式均分**：功能表与百宝箱（界面标题「应用程序」）3 列网格采用 `weight=1` 响应式均分宽度，在 240dp / 320dp / 480dp 等各种屏幕上均呈现精致规整的排布。
 
 ### 页面 Fragment 必须继承 KeydroidxPageFragment（强制，防漏缩放）
 
@@ -919,8 +919,23 @@ public boolean dispatchKeyEvent(KeyEvent event) {
      - `KeydroidxLog.installCrashHandler(context)`：安装未捕获异常崩溃同步落盘处理器。
      - `KeydroidxLog.isDetailedLogEnabled(context)` / `KeydroidxLog.setDetailedLogEnabled(context, boolean)`：读写详细日志开关。
 3. **业务代码打印规范**：
-   - 业务打点调用 `KeydroidxLog.d(TAG, "...")`、`KeydroidxLog.e(TAG, "...", tr)`，或者在项目中建立如 `NLog` 的轻量门面。
+   - **TAG 解析规则（重要）**：日志 TAG 按优先级解析——① 调用处**显式传入的非空 TAG 优先**（如 `KeydroidxLog.d("Player", "...")` 的 TAG 即 `Player`）；② **不传 TAG**（单参数重载 `KeydroidxLog.d("...")`）或传 `null`/空串时，回退到**全局默认 TAG**：`KeydroidxLog.setTag(...)` 设置的值；未设置自定义 TAG（未调用或已清除）时，由 `init(context)` 自动以**应用名称**（Application label）兜底。
+   - 业务打点调用 `KeydroidxLog.d(TAG, "...")`、`KeydroidxLog.e(TAG, "...", tr)`（TAG 填「模块 / 类名」，**禁止写死为字面量 `"Tag"`**），或省略 TAG 走默认值，亦可在项目中建立如 `NLog` 的轻量门面。
    - 禁止在日志中写入用户密码、Token 等未脱敏隐私信息。
+4. **TAG 常量规范（强制）**：
+   - **每类一个 TAG 常量**：`private static final String TAG = "<短名>";`；**已定义常量的文件，调用处只引用 `TAG`**，禁止在同一文件里再写字面量 tag（否则 `grep TAG` 找到的不是实机 tag，`adb logcat -s` 排查会扑空）。新增代码必须先定义常量；存量未定义常量的文件在其被改动时顺带补齐。
+   - **命名**：类简名去掉 `Keydroidx` 前缀（`KeydroidxMenuFragment` → `Menu`、`KeydroidxSettingsStorage` → `SettingsStorage`），保持人可读；**长度 ≤ 23 字符**——这是 4.4 时代 `Log.isLoggable` 依赖的系统属性长度限制（`Log.d/i/w/e` 本身不受限，故超长是隐患而非崩溃，仍应遵守）。
+   - **全局唯一**：一个 TAG 值归属一个类或一个子系统；同一子系统的多个类共用同一 TAG 是允许的（评审时确认）。
+   - **定义后必须使用**：零引用的 TAG 常量直接删除。
+   - **禁止用 `Class.getSimpleName()` 自动取 tag**：release 构建开启混淆（`minifyEnabled true`）后会输出 `a`/`b`/`c`，tag 反而不稳定、不可过滤。
+   - **自动化**：`keydroidx-launcher/tools/log-tags/check-log-tags.ps1`（退出码 0 = 通过，可接 CI）。
+5. **允许直调 `android.util.Log` 的白名单（按场景放行，不按次数）**：
+   - 不依赖 `keydroidx-common` 的模块（如 `:dexlib` 字节码工具链）——无门面可用；
+   - `KeydroidxLog.init` 之前的早期代码（`attachBaseContext`）与不初始化门面的进程（`:midlet`）；
+   - 崩溃链与日志 / 上报门面自身（`KeydroidxCrashReporter`、`FeedbackUploader` 等，防止 `notifyErrorMarker` 递归）；
+   - `mini_shizuku` 服务端模块及其宿主侧 Provider 组件（provider `call()` 可能早于 Application 初始化）；
+   - J2ME 移植层（`javax.*`、`org.microemu.*`、`com.*`、`mmpp.*`）。
+   白名单之外**一律禁止**直调 `android.util.Log`。
 
 > 📌 **校注（2026-09 文档整理时核实）**：原旧版文档中 `keycore.log` 包下的旧日志门面类（Nokia 时代命名）是 common 拆分后遗留的**兼容桥接类**（10 行空壳），真实实现在 `io.github.cctyl.nokia.common.log.KeydroidxLog`。该 `keycore.log` 桥接类已随 2026-09-06 的生态类名重构（Nokia→Keydroidx）**直接删除**（生态内 0 引用）。日志统一使用 `io.github.cctyl.nokia.common.log.KeydroidxLog`，见 `architecture/module-layering.md`。
 

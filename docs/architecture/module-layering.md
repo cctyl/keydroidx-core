@@ -48,7 +48,7 @@
 | `keydroidx-mini-shizuku` | `io.github.cctyl.nokia:keydroidx-mini-shizuku:1.0.0` | 独立 IPC 客户端，**刻意保持零依赖**（仅 3 个类） |
 | `sample` | — | 安装统计 / 更新检查 / 权限 / Shizuku 的**测试台**，不是接入示例 |
 
-> `keydroidx-mini-shizuku` 是**独立模块，不在 key-core 内**。它刻意不使用 `KeydroidxLog`（会破坏零依赖定位），是 `AGENTS.md` 日志规范的唯一例外。
+> `keydroidx-mini-shizuku` 是**独立模块，不在 key-core 内**。它刻意不使用 `KeydroidxLog`（会破坏零依赖定位），是日志规范的例外之一（其余按场景放行的例外见 [NOKIA_DEVELOPMENT_RULES.md](../NOKIA_DEVELOPMENT_RULES.md) §15.5 白名单）。
 > 消费方：`keydroidx-foucs` 与 `keydroidx-launcher`（音乐未使用）。
 
 > ⚠️ **发布范围**：该模块发布产物与引用坐标已一致（`io.github.cctyl.nokia:keydroidx-mini-shizuku:1.0.0`，`keydroidx-mini-shizuku/build.gradle` 发布配置如此，`keydroidx-foucs` / launcher 的 mini_shizuku 亦按此坐标引用）。它**只发布到 mavenLocal，未上 JitPack 等公共仓库**，故多仓联调必须走 `includeBuild` + 显式 `substitute`（见 §7.1），脱离 includeBuild 单靠坐标从远端取会失败——这是**发布范围**问题，不是坐标写法问题。

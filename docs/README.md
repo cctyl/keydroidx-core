@@ -75,7 +75,7 @@
 | 包名规则 | 通用能力一律 `io.github.cctyl.nokia.common.*`；`keycore.*` 下只剩 common 没有的 7 个类（见 [module-layering](./architecture/module-layering.md) §三）；原 16 个同名 `@Deprecated` 空壳桥接已于 2026-09-06 删除，`KeydroidxKeyClient` 兼容门面亦已删除。mini-shizuku 在 `io.github.cctyl.nokia.shizuku.*`（3 个类，独立零依赖） |
 | 分辨率适配 | 响应式原生 DP，根布局 `match_parent` + `weight`，**禁止**运行时 `setScaleX/Y`，**禁止**根宽写死 240dp。240×320 仍是设计基准，见 [responsive-layout-spec](./spec/responsive-layout-spec.md) |
 | 降级链路 | 正式 Provider → Debug Provider → 本地配置 → 默认键码（HOME 含 `debug` 时前两级顺序反转） |
-| 日志 | 一律 `common.log.KeydroidxLog`，禁止 `android.util.Log`；落盘 `Android/data/<包名>/files/log/yyyyMMdd.log` |
+| 日志 | 一律 `common.log.KeydroidxLog`，禁止 `android.util.Log`；落盘 `Android/data/<包名>/files/log/yyyyMMdd.log`。**例外**（按场景放行）：mini-shizuku 服务端 / J2ME 移植层（`javax.*`、`org.microemu.*`、`com.*`、`mmpp.*`）/ 门面 `init` 前的早期代码与不 init 的进程（`:midlet`）/ 崩溃链与上报门面自身 / 不依赖 common 的模块 —— 见 [NOKIA_DEVELOPMENT_RULES.md §15.5](./NOKIA_DEVELOPMENT_RULES.md) |
 | 上传鉴权 | 由 SDK 内部完成（协议不公开）；密钥来自宿主 BuildConfig，绝不入库 |
 | 弹窗按键解析 | `KeydroidxUi.getKeyResolver()` → `KeyResolver`，不直接依赖 `KeydroidxKeyBinding` |
 | 字号 | 6 级 Token：16/13/12/11/9/7 sp；**没有 8sp**；XML 禁止裸写字号 |
