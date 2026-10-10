@@ -929,13 +929,19 @@ public boolean dispatchKeyEvent(KeyEvent event) {
    - **定义后必须使用**：零引用的 TAG 常量直接删除。
    - **禁止用 `Class.getSimpleName()` 自动取 tag**：release 构建开启混淆（`minifyEnabled true`）后会输出 `a`/`b`/`c`，tag 反而不稳定、不可过滤。
    - **自动化**：`keydroidx-launcher/tools/log-tags/check-log-tags.ps1`（退出码 0 = 通过，可接 CI）。
-5. **允许直调 `android.util.Log` 的白名单（按场景放行，不按次数）**：
-   - 不依赖 `keydroidx-common` 的模块（如 `:dexlib` 字节码工具链）——无门面可用；
-   - `KeydroidxLog.init` 之前的早期代码（`attachBaseContext`）与不初始化门面的进程（`:midlet`）；
-   - 崩溃链与日志 / 上报门面自身（`KeydroidxCrashReporter`、`FeedbackUploader` 等，防止 `notifyErrorMarker` 递归）；
-   - `mini_shizuku` 服务端模块及其宿主侧 Provider 组件（provider `call()` 可能早于 Application 初始化）；
-   - J2ME 移植层（`javax.*`、`org.microemu.*`、`com.*`、`mmpp.*`）。
-   白名单之外**一律禁止**直调 `android.util.Log`。
+5. **直调 `android.util.Log` 的判定（按场景，不按次数）**：
+   - **前提澄清（重要）**：门面在 `init` 之前调用是**安全的**——`logToFile` 内部有 `!sInitialized` 早退，logcat 通道照常输出
+     （`resolveTag` 是纯静态逻辑、不需要 Context），只是不落盘。因此「门面还没 `init`」**不构成**直调的理由：
+     `attachBaseContext`、`ContentProvider.onCreate()`、以及不调用 `init` 的进程（`:midlet`）**推荐直接用 `KeydroidxLog`**——
+     行为与直调等价，且将来补上 `init` 就自动获得落盘能力。
+   - **仅以下三类场景允许直调**（其余一律禁止）：
+     1. **拿不到门面**：不依赖 `keydroidx-common` 的模块（`:dexlib` 字节码工具链、`mini_shizuku` 服务端）；
+     2. **连 logcat 都不需要**：日志 / 上报门面自身与崩溃链（`KeydroidxLog`、`KeydroidxCrashReporter`、`FeedbackUploader`、`InstallUploader`），
+        防 `notifyErrorMarker` 递归与日志噪声；
+     3. **J2ME 移植层与上游沿用代码树**：`javax.*`、`org.microemu.*`、`com.*`、`mmpp.*`；浏览器的 `acr.browser.lightning.*` 上游树
+        按该项目自身文档（`CODEBUDDY.md`）划定的范围执行。
+   - 白名单内**已存在**的早期代码（如 launcher `EmulatorApplication` 的 `attachBaseContext` 计时、崩溃链安装）不强制改写，
+     但**新代码不得援引该理由**——按上一条直接用门面。
 
 > 📌 **校注（2026-09 文档整理时核实）**：原旧版文档中 `keycore.log` 包下的旧日志门面类（Nokia 时代命名）是 common 拆分后遗留的**兼容桥接类**（10 行空壳），真实实现在 `io.github.cctyl.nokia.common.log.KeydroidxLog`。该 `keycore.log` 桥接类已随 2026-09-06 的生态类名重构（Nokia→Keydroidx）**直接删除**（生态内 0 引用）。日志统一使用 `io.github.cctyl.nokia.common.log.KeydroidxLog`，见 `architecture/module-layering.md`。
 
