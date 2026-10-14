@@ -97,7 +97,25 @@ public void smoothScrollToVisible(@Nullable ScrollView scroll, @Nullable View ta
 | `getSoftRightText()` | `"返回"` |
 | `onDirection/onSelect/onSoftLeft` | 不消费（false） |
 | `onSoftRight()` | 委托 `onBack()` |
-| `onBack()` | 有 KeydroidxPageHost 则 `exitCurrent()`，否则 `activity.onBackPressed()` |
+| `onBack()` | **不消费（false）** |
+
+> ⚠️ **`onBack()` 必须由页面自己实现**：默认实现返回 `false`（"本页不处理返回"），而 `onSoftRight()` 又直接委托它——漏实现会让**右软键「返回」和返回键同时失效**。轻则 `handled=false` 白按一下；重则在触屏模式下彻底卡死（虚拟软键是注入事件，页面不消费时没有"回流系统"这条路，而实体按键机靠真机事件回流系统弹返回栈才看不出问题）。
+>
+> 标准写法（通用页退出本页的统一做法，与 `KeydroidxTextInputFragment`、`KeydroidxMoreAppsFragment` 一致）：
+>
+> ```java
+> @Override
+> public boolean onBack() {
+>     if (getActivity() instanceof KeydroidxPageHost) {
+>         ((KeydroidxPageHost) getActivity()).exitCurrent();  // 有返回栈则出栈，否则关闭宿主
+>     } else if (getActivity() != null) {
+>         getActivity().finish();
+>     }
+>     return true;
+> }
+> ```
+>
+> 宿主侧（`KeydroidxDesktopActivity.dispatchKeyEvent`）只会在页面返回 `false` 时打一条 `W/Desktop 页面未处理返回键…page=<类名>` 的告警日志，不会替页面兜底退出——日志里出现这行就说明有页面漏实现了。
 
 ### KeydroidxListPageFragment — 单列列表页基类
 

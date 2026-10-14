@@ -19,6 +19,7 @@ import io.github.cctyl.nokia.common.feedback.KeydroidxFeedbackConfig;
 import io.github.cctyl.nokia.common.model.KeydroidxKeyAction;
 import io.github.cctyl.nokia.common.ui.dialog.KeydroidxOptionsDialog;
 import io.github.cctyl.nokia.common.ui.page.KeydroidxPageFragment;
+import io.github.cctyl.nokia.common.ui.page.KeydroidxPageHost;
 import io.github.cctyl.nokia.common.R;
 
 /**
@@ -465,5 +466,26 @@ public class KeydroidxFeedbackFragment extends KeydroidxPageFragment {
     @Override
     public boolean onSoftRight() {
         return onBack();
+    }
+
+    /**
+     * 返回上一层。
+     *
+     * <p>右软键（{@link #onSoftRight()}）与宿主的返回键兜底都走本方法，
+     * 缺了它两者都会失效——宿主只会看到 {@code false}（"本页不处理返回"），
+     * 于是右软键 {@code handled=false}、返回键则被宿主吞掉，页面出不去。</p>
+     *
+     * <p>退出统一交给宿主：实现了 {@link KeydroidxPageHost} 时走
+     * {@link KeydroidxPageHost#exitCurrent()}（有返回栈则出栈，否则关闭宿主），
+     * 与 {@code KeydroidxTextInputFragment#exit()}、{@code KeydroidxMoreAppsFragment} 同一写法。</p>
+     */
+    @Override
+    public boolean onBack() {
+        if (getActivity() instanceof KeydroidxPageHost) {
+            ((KeydroidxPageHost) getActivity()).exitCurrent();
+        } else if (getActivity() != null) {
+            getActivity().finish();
+        }
+        return true;
     }
 }
