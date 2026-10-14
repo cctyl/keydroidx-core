@@ -144,8 +144,30 @@ public abstract class KeydroidxPageFragment extends Fragment implements Keydroid
         return onBack();
     }
 
+    /**
+     * 默认返回上一层（有返回栈则出栈，否则关闭宿主）。
+     *
+     * <p>右软键（{@link #onSoftRight()}）直接委托本方法，所以这里必须给出可用的默认实现：
+     * 历史实现是 {@code return false}（"本页不处理返回"），页面一旦忘了覆写就会
+     * 右软键 {@code handled=false} + 返回键被宿主吞掉——实体按键机还有"未消费事件回流系统
+     * 被系统弹返回栈"的兜底，触屏模式的虚拟软键是注入事件、没有回流路径，页面会彻底卡死
+     * （2026-10-14 意见反馈页即此坑）。</p>
+     *
+     * <p>页面需要特殊行为时再覆写本方法：想拦下返回（例如编辑态）就 {@code return false}，
+     * 想自己决定去哪就自行处理后 {@code return true}。</p>
+     */
     @Override
     public boolean onBack() {
+        Activity activity = getActivity();
+        if (activity instanceof KeydroidxPageHost) {
+            ((KeydroidxPageHost) activity).exitCurrent();
+            return true;
+        }
+        if (activity != null) {
+            // 宿主未实现 KeydroidxPageHost：按"关闭本页"处理（不用已废弃的 onBackPressed()）
+            activity.finish();
+            return true;
+        }
         return false;
     }
 }
