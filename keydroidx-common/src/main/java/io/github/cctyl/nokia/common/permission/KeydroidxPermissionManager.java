@@ -16,7 +16,10 @@ import com.hjq.permissions.XXPermissions;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import io.github.cctyl.nokia.common.log.KeydroidxLog;
 import io.github.cctyl.nokia.common.ui.dialog.KeydroidxConfirmDialog;
@@ -35,7 +38,8 @@ import io.github.cctyl.nokia.common.ui.dialog.KeydroidxConfirmDialog;
  */
 public final class KeydroidxPermissionManager {
 
-    private static final String TAG = "KeydroidxPermissionManager";
+    /** 日志来源标识：类简名去 Keydroidx 前缀，长度须 ≤23 字符（AGENTS.md 统一日志规范）。 */
+    private static final String TAG = "PermissionManager";
 
     /** 展锐工信部 CTA 应用列表读取权限 */
     public static final String PERMISSION_CTA_QUERY_ALL_PACKAGES = "com.unisoc.permission.CTA_QUERY_ALL_PACKAGES";
@@ -47,6 +51,91 @@ public final class KeydroidxPermissionManager {
 
     /** 自研/厂商专有权限申请的结果请求码（与系统权限框回调配对）。 */
     private static final int REQ_CODE_CUSTOM_PERMISSIONS = 999;
+
+    /**
+     * 「弹窗不可用」的窗口管理器实现类名负缓存（key = 实现类名，见 {@link #isDialogWindowUsable(Activity)}）。
+     * <p>只记「坏」不记「好」：可用时每次都照常走原弹窗路径，避免一次误判把后续弹窗全部抵掉。</p>
+     */
+    private static final Set<String> sUnusableWindowManagerTypes =
+            Collections.synchronizedSet(new HashSet<String>());
+
+    /**
+     * 判断窗口管理器的运行时类型能否被 {@code Dialog} 使用。
+     *
+     * <p>AOSP {@code Window#setWindowManager} 会把 {@code Dialog} 拿到的
+     * {@code context.getSystemService(WINDOW_SERVICE)} 硬转为 {@code android.view.WindowManagerImpl}；
+     * 不是该类型（含其子类 {@code WindowManagerImpl$LocalWindowManager}）时，构造弹窗必抛
+     * {@code ClassCastException}（崩溃报告 107）。</p>
+     * <p>{@code WindowManagerImpl} 是隐藏 API，编译期不可见，故不能直接引用该符号，
+     * 只能按超类链类名判断（全公开 API，兼容 minSdk=19）。</p>
+     *
+     * @param clazz 窗口管理器的运行时类型
+     * @return 类型兼容时返回 true
+     */
+    static boolean isWindowManagerImplType(Class<?> clazz) {
+        for (Class<?> c = clazz; c != null; c = c.getSuperclass()) {
+            if ("android.view.WindowManagerImpl".equals(c.getName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 宿主是否可安全构造诺基亚风格弹窗（{@link KeydroidxConfirmDialog} 等 {@code Dialog}）。
+     *
+     * <p>崩溃报告 107 的根因即宿主窗口服务被替换为非 {@code WindowManagerImpl} 的实现，
+     * 使任何 {@code new Dialog(context)} 在 {@code Window#setWindowManager} 抛
+     * {@code ClassCastException}；作为 HOME 的桌面在启动权限自检时因此无限崩溃。</p>
+     * <p>结论按实现类名做负向缓存：仅登记「不可用」，命中缓存不再重复探测、不再重复刷日志。</p>
+     *
+     * @return 可构造弹窗返回 true；窗口服务缺失或类型不兼容返回 false
+     */
+    static boolean isDialogWindowUsable(@NonNull Activity activity) {
+        Class<?> wmClass;
+        String wmType;
+        try {
+            Object wm = activity.getSystemService(Context.WINDOW_SERVICE);
+            if (wm == null) {
+                return false;
+            }
+            wmClass = wm.getClass();
+            wmType = wmClass.getName();
+        } catch (Throwable t) {
+            // 探测失败属预期内可降级场景：按不可用处理，由调用方走降级路径
+            KeydroidxLog.w(TAG, "探测宿主窗口服务失败，按弹窗不可用处理", t);
+            return false;
+        }
+        if (sUnusableWindowManagerTypes.contains(wmType)) {
+            return false;
+        }
+        if (isWindowManagerImplType(wmClass)) {
+            return true;
+        }
+        sUnusableWindowManagerTypes.add(wmType);
+        KeydroidxLog.w(TAG, "宿主 WINDOW_SERVICE 非 WindowManagerImpl（" + wmType + "），跳过弹窗并降级");
+        return false;
+    }
+
+    /** 清空「弹窗不可用」负缓存，仅供单元测试隔离使用。 */
+    static void resetDialogWindowUsableCacheForTest() {
+        sUnusableWindowManagerTypes.clear();
+    }
+
+    /**
+     * 静默关闭半初始化 / 显示失败的弹窗，避免残留窗口。
+     * <p>资源清理路径（AGENTS.md catch 例外）：清理失败不影响调用方的降级流程。</p>
+     */
+    private static void dismissQuietly(@Nullable KeydroidxConfirmDialog dialog) {
+        if (dialog == null) {
+            return;
+        }
+        try {
+            dialog.dismiss();
+        } catch (Throwable t) {
+            KeydroidxLog.w(TAG, "弹窗清理失败: " + t.getMessage());
+        }
+    }
 
     /**
      * 判断指定权限是否已被授予。
@@ -439,10 +528,22 @@ public final class KeydroidxPermissionManager {
             return;
         }
 
-        KeydroidxConfirmDialog dialog = new KeydroidxConfirmDialog(activity, title, message);
-        dialog.setPositiveButton("授权", () -> request(activity, permissions, callback));
-        dialog.setNegativeButton("取消", () -> callback.onDenied(permissions, false));
-        dialog.show();
+        // 弹窗可用时走标准流程；宿主窗口服务异常时降级，绝不让作为 HOME 的桌面崩溃（崩溃报告 107）
+        if (isDialogWindowUsable(activity)) {
+            KeydroidxConfirmDialog dialog = null;
+            try {
+                dialog = new KeydroidxConfirmDialog(activity, title, message);
+                dialog.setPositiveButton("授权", () -> request(activity, permissions, callback));
+                dialog.setNegativeButton("取消", () -> callback.onDenied(permissions, false));
+                dialog.show();
+                return;
+            } catch (Throwable t) {
+                KeydroidxLog.w(TAG, "诺基亚权限弹窗创建/显示失败，降级为直接申请", t);
+                dismissQuietly(dialog);
+            }
+        }
+        // 降级路径：跳过说明弹窗，直接发起系统权限申请，保证功能可用且不崩溃（回调仍只触发一次）
+        request(activity, permissions, callback);
     }
 
     /**
@@ -543,13 +644,32 @@ public final class KeydroidxPermissionManager {
             return;
         }
 
-        KeydroidxConfirmDialog dialog = new KeydroidxConfirmDialog(activity, title, message);
-        dialog.setPositiveButton("去设置", () -> XXPermissions.startPermissionActivity(activity));
-        dialog.setNegativeButton("取消", () -> {
+        if (isDialogWindowUsable(activity)) {
+            KeydroidxConfirmDialog dialog = null;
+            try {
+                dialog = new KeydroidxConfirmDialog(activity, title, message);
+                dialog.setPositiveButton("去设置", () -> XXPermissions.startPermissionActivity(activity));
+                dialog.setNegativeButton("取消", () -> {
+                    if (onCancel != null) {
+                        onCancel.run();
+                    }
+                });
+                dialog.show();
+                return;
+            } catch (Throwable t) {
+                KeydroidxLog.w(TAG, "权限引导弹窗创建/显示失败，改为直接跳转系统权限页", t);
+                dismissQuietly(dialog);
+            }
+        }
+        // 降级路径：弹窗不可用时不再打扰用户确认，直接送到系统权限页（等价左软键「去设置」）
+        try {
+            XXPermissions.startPermissionActivity(activity);
+        } catch (Throwable t) {
+            // 跳转失败属预期内可降级场景：保持原状态并如实回调取消
+            KeydroidxLog.w(TAG, "跳转系统权限页失败，保持原状态", t);
             if (onCancel != null) {
                 onCancel.run();
             }
-        });
-        dialog.show();
+        }
     }
 }

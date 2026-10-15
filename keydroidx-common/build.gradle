@@ -35,6 +35,15 @@ android {
         targetCompatibility JavaVersion.VERSION_1_8
     }
 
+    testOptions {
+        // 本模块单测为「纯 JVM、不依赖 Android Context」设计，但被测代码内部会经
+        // KeydroidxLog 走到 android.util.Log（如 KeydroidxCrashReporter.markPending）。
+        // 开启默认值桩后 Log.* 在 JVM 上变 no-op，否则这些存量测试因 not mocked 必失败。
+        unitTests {
+            returnDefaultValues = true
+        }
+    }
+
     publishing {
         singleVariant('release') {
             withSourcesJar()

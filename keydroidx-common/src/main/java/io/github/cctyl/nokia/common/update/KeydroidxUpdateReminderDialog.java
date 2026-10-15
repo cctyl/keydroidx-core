@@ -58,6 +58,10 @@ public class KeydroidxUpdateReminderDialog extends Dialog {
     public KeydroidxUpdateReminderDialog(@NonNull Context context,
                                          @NonNull String title, @NonNull String message) {
         super(context, R.style.Theme_Keydroidx_Dialog);
+        // ⚠ 必须在构造函数中申请窗口 feature：show() 之后 getDecorView() 会 installDecor，
+        //   此后再 requestWindowFeature 会抛 "requestFeature() must be called before adding
+        //   content"（崩溃报告 128：Android 4.4 设备桌面启动崩溃循环）。
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
         this.title = title;
         this.message = message;
     }
@@ -77,7 +81,6 @@ public class KeydroidxUpdateReminderDialog extends Dialog {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        requestWindowFeature(Window.FEATURE_NO_TITLE);
         setContentView(R.layout.dialog_keydroidx_update_reminder);
 
         Window window = getWindow();

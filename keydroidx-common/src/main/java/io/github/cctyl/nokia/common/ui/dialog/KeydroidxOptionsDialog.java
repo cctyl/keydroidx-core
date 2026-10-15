@@ -92,6 +92,10 @@ public class KeydroidxOptionsDialog extends Dialog {
 
     public KeydroidxOptionsDialog(@NonNull Context context, @NonNull String title) {
         super(context, R.style.Theme_Keydroidx_Dialog);
+        // ⚠ 必须在构造函数中申请窗口 feature：show() 会先 forceNonTouchMode→getDecorView()
+        //   提前 installDecor，此后再 requestWindowFeature 会抛 "requestFeature() must be
+        //   called before adding content"（崩溃报告 128：Android 4.4 设备桌面启动崩溃循环）。
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
         this.title = title;
     }
 
@@ -118,7 +122,6 @@ public class KeydroidxOptionsDialog extends Dialog {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        requestWindowFeature(Window.FEATURE_NO_TITLE);
         setContentView(R.layout.dialog_keydroidx_options);
 
         Window window = getWindow();
