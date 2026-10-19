@@ -280,26 +280,11 @@ public abstract class KeydroidxBaseActivity extends AppCompatActivity implements
     }
 
     /**
-     * 保证窗口内永远有 View 持有焦点，杜绝 Android 系统在 Touch Mode 下吞噬首个物理按键
+     * 保证窗口内永远有 View 持有焦点，杜绝 Android 系统在 Touch Mode 下吞噬首个物理按键。
+     * 实现已抽取到 {@link io.github.cctyl.nokia.common.ui.focus.KeydroidxWindowFocus}，两套基类共用。
      */
     public void ensureActiveFocus() {
-        View target = getCurrentFocus();
-        if (target == null) {
-            target = contentContainer != null ? contentContainer : (getWindow() != null ? getWindow().getDecorView() : null);
-        }
-        if (target != null) {
-            target.setFocusable(true);
-            target.setFocusableInTouchMode(true);
-            target.requestFocus();
-            final View fTarget = target;
-            target.post(() -> {
-                if (getCurrentFocus() == null) {
-                    fTarget.setFocusable(true);
-                    fTarget.setFocusableInTouchMode(true);
-                    fTarget.requestFocus();
-                }
-            });
-        }
+        io.github.cctyl.nokia.common.ui.focus.KeydroidxWindowFocus.ensureActiveFocus(this, contentContainer);
     }
 
     @Override
