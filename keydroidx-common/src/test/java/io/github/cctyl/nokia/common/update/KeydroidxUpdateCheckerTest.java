@@ -70,6 +70,32 @@ public class KeydroidxUpdateCheckerTest {
         assertEquals(0, KeydroidxUpdateChecker.compareVersion(null, null));
     }
 
+    // ---------- 备用网盘（蓝奏云 + 提取码） ----------
+
+    @Test
+    public void fallback_defaultLanzouWithPassword() {
+        KeydroidxUpdateConfig c = new KeydroidxUpdateConfig("a/b");
+        assertEquals("https://wwbbn.lanzouw.com/b01d7bpefi", c.getFallbackUrl());
+        assertEquals("6666", c.getFallbackPassword());
+    }
+
+    @Test
+    public void fallback_customUrlClearsDefaultPassword() {
+        // 换成自定义网盘时不能把蓝奏云的提取码误提示给别的网盘
+        KeydroidxUpdateConfig c = new KeydroidxUpdateConfig("a/b")
+                .setFallbackUrl("https://example.com/dl");
+        assertEquals("https://example.com/dl", c.getFallbackUrl());
+        assertEquals("", c.getFallbackPassword());
+    }
+
+    @Test
+    public void fallback_customUrlWithExplicitPassword() {
+        KeydroidxUpdateConfig c = new KeydroidxUpdateConfig("a/b")
+                .setFallbackUrl("https://example.com/dl")
+                .setFallbackPassword("1234");
+        assertEquals("1234", c.getFallbackPassword());
+    }
+
     // ---------- parseRelease ----------
 
     @Test

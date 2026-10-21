@@ -26,13 +26,15 @@ import io.github.cctyl.nokia.common.R;
 import io.github.cctyl.nokia.common.ecosystem.KeydroidXApps;
 import io.github.cctyl.nokia.common.log.KeydroidxLog;
 import io.github.cctyl.nokia.common.ui.KeydroidxFontManager;
+import io.github.cctyl.nokia.common.ui.dialog.KeydroidxConfirmDialog;
 import io.github.cctyl.nokia.common.ui.dialog.KeydroidxOptionsDialog;
 import io.github.cctyl.nokia.common.ui.page.KeydroidxListPageFragment;
 import io.github.cctyl.nokia.common.ui.page.KeydroidxPageHost;
 
 /**
  * 「更多应用」列表页：展示 common 内置的 KeydroidX 生态姊妹应用清单，
- * 每项含名称、简介、仓库地址，点击可打开浏览器或复制链接；末尾追加统一网盘地址卡片。
+ * 每项含名称、简介、仓库地址，点击可打开浏览器或复制链接；
+ * 末尾追加统一网盘地址卡片（百度网盘 + 蓝奏云，带提取码的会在跳转前先提示）。
  * <p>
  * 继承 {@link KeydroidxListPageFragment} 复用循环焦点导航 + 高亮 + 滚动跟随。
  */
@@ -44,6 +46,8 @@ public class KeydroidxMoreAppsFragment extends KeydroidxListPageFragment {
     /** 每个列表项对应的标题与链接（应用项 + 末尾网盘项）。 */
     private String[] titles;
     private String[] urls;
+    /** 每个列表项对应的网盘提取码（空串/空表示无需密码）。 */
+    private String[] passwords;
 
     public static KeydroidxMoreAppsFragment newInstance(@Nullable List<KeydroidXApps.App> apps) {
         KeydroidxMoreAppsFragment f = new KeydroidxMoreAppsFragment();
@@ -115,11 +119,12 @@ public class KeydroidxMoreAppsFragment extends KeydroidxListPageFragment {
         container.removeAllViews();
 
         int n = apps.size();
-        // 末尾追加网盘卡片
-        int total = n + 1;
+        // 末尾追加两张网盘卡片（百度网盘 + 蓝奏云）
+        int total = n + 2;
         itemViews = new View[total];
         titles = new String[total];
         urls = new String[total];
+        passwords = new String[total];
 
         for (int i = 0; i < n; i++) {
             KeydroidXApps.App app = apps.get(i);
@@ -131,14 +136,25 @@ public class KeydroidxMoreAppsFragment extends KeydroidxListPageFragment {
             titles[i] = app.getName();
             urls[i] = app.getRepoUrl();
         }
-        // 末尾：统一网盘地址
-        View panCard = addCard(container, "网盘地址 (" + KeydroidXApps.PAN_LABEL + ")",
-                "提取码 " + KeydroidXApps.PAN_CODE, KeydroidXApps.PAN_URL, "#FFD54F");
-        final int panIdx = n;
-        panCard.setTag(panIdx);
-        itemViews[n] = panCard;
-        titles[n] = "网盘地址";
-        urls[n] = KeydroidXApps.PAN_URL;
+        // 末尾：统一网盘地址（先百度网盘，再蓝奏云）
+        addNetdiskCard(container, n, KeydroidXApps.PAN_LABEL,
+                KeydroidXApps.PAN_CODE, KeydroidXApps.PAN_URL, "#FFD54F");
+        addNetdiskCard(container, n + 1, KeydroidXApps.LANZOU_LABEL,
+                KeydroidXApps.LANZOU_CODE, KeydroidXApps.LANZOU_URL, "#4FC3F7");
+    }
+
+    /** 追加一张网盘卡片（记录标题/链接/提取码，供选项弹窗与跳转前提示使用）。 */
+    private void addNetdiskCard(LinearLayout container, int idx, String label,
+                                String code, String url, String colorHex) {
+        String title = "网盘地址 (" + label + ")";
+        String subtitle = TextUtils.isEmpty(code) ? "无需提取码" : "提取码 " + code;
+        View card = addCard(container, title, subtitle, url, colorHex);
+        final int i = idx;
+        card.setTag(i);
+        itemViews[i] = card;
+        titles[i] = title;
+        urls[i] = url;
+        passwords[i] = code;
     }
 
     private View addCard(LinearLayout container, String title, String subtitle,
@@ -193,8 +209,10 @@ public class KeydroidxMoreAppsFragment extends KeydroidxListPageFragment {
         if (urls == null || focusIndex < 0 || focusIndex >= urls.length) return;
         String url = urls[focusIndex];
         String title = titles[focusIndex];
+        String password = passwords == null || focusIndex >= passwords.length
+                ? null : passwords[focusIndex];
         if (TextUtils.isEmpty(url)) return;
-        showUrlOptions(title, url);
+        showUrlOptions(title, url, password);
     }
 
     @Override
@@ -222,7 +240,7 @@ public class KeydroidxMoreAppsFragment extends KeydroidxListPageFragment {
         return onSoftRight();
     }
 
-    private void showUrlOptions(String title, String url) {
+    private void showUrlOptions(String title, String url, @Nullable String password) {
         if (getContext() == null || TextUtils.isEmpty(url)) return;
         new KeydroidxOptionsDialog(getContext(), title)
                 .addItem(1, "在浏览器中打开")
@@ -230,7 +248,7 @@ public class KeydroidxMoreAppsFragment extends KeydroidxListPageFragment {
                 .addItem(3, "返回")
                 .setOnOptionSelectedListener((index, opt) -> {
                     if (opt.getId() == 1) {
-                        openBrowser(url);
+                        openBrowser(url, password);
                     } else if (opt.getId() == 2) {
                         copyToClipboard(url);
                     }
@@ -238,7 +256,22 @@ public class KeydroidxMoreAppsFragment extends KeydroidxListPageFragment {
                 .show();
     }
 
-    private void openBrowser(String url) {
+    /** 打开链接；带提取码的网盘（如蓝奏云）先弹提示告知密码，确认后才跳转浏览器。 */
+    private void openBrowser(String url, @Nullable String password) {
+        if (getContext() == null || TextUtils.isEmpty(url)) return;
+        if (!TextUtils.isEmpty(password)) {
+            new KeydroidxConfirmDialog(getContext(), "网盘提取码",
+                    "即将用浏览器打开网盘。\n\n提取码：" + password
+                            + "\n\n请先记下提取码，再在网盘页面输入。")
+                    .setPositiveButton("去网盘", () -> launchBrowser(url))
+                    .setNegativeButton("取消", null)
+                    .show();
+            return;
+        }
+        launchBrowser(url);
+    }
+
+    private void launchBrowser(String url) {
         if (getContext() == null || TextUtils.isEmpty(url)) return;
         try {
             Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));

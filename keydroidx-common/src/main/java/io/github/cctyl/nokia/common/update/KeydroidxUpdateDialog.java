@@ -27,8 +27,9 @@ import io.github.cctyl.nokia.common.ui.dialog.KeydroidxConfirmDialog;
  *   <li>发现新版本：展示版本号与更新说明，左软键「更新」用系统浏览器打开
  *       APK 直链（无 APK 资产时打开 Release 页）；</li>
  *   <li>已是最新：简单提示；</li>
- *   <li>检查失败（GitHub 网络不畅）：提示用户，左软键「网盘下载」跳转
- *       {@link KeydroidxUpdateConfig#getFallbackUrl()}（默认百度网盘）。</li>
+ *   <li>检查失败（GitHub 网络不畅）：提示用户，左软键「网盘下载」先弹出提取码提示，
+ *       用户确认后再跳转 {@link KeydroidxUpdateConfig#getFallbackUrl()}
+ *       （默认蓝奏云，提取码见 {@link KeydroidxUpdateConfig#getFallbackPassword()}）。</li>
  * </ul>
  *
  * <p>注意：context 必须是 Activity（弹窗需要窗口 token）。</p>
@@ -53,7 +54,7 @@ public final class KeydroidxUpdateDialog {
         KeydroidxUpdateChecker.check(context, config, new KeydroidxUpdateChecker.Callback() {
             @Override
             public void onResult(KeydroidxUpdateResult result) {
-                showResult(context, result, config.getFallbackUrl());
+                showResult(context, result, config);
             }
         });
     }
@@ -61,9 +62,26 @@ public final class KeydroidxUpdateDialog {
     /**
      * 按检查结果弹窗（宿主自检后也可直接调用）。
      *
-     * @param context     Activity 上下文
-     * @param result      检查结果
-     * @param fallbackUrl 检查失败时的备用下载地址；传 null 用默认网盘地址
+     * @param context Activity 上下文
+     * @param result  检查结果
+     * @param config  检查配置（提供备用网盘地址与提取码）；传 null 用默认蓝奏云 + 默认提取码
+     */
+    public static void showResult(@NonNull Context context,
+                                  @Nullable KeydroidxUpdateResult result,
+                                  @Nullable KeydroidxUpdateConfig config) {
+        if (result == null) {
+            return;
+        }
+        String fallback = config != null
+                ? config.getFallbackUrl() : KeydroidxUpdateConfig.DEFAULT_FALLBACK_URL;
+        String password = config != null
+                ? config.getFallbackPassword() : KeydroidxUpdateConfig.DEFAULT_FALLBACK_PASSWORD;
+        showResult(context, result, fallback, password);
+    }
+
+    /**
+     * 兼容旧签名：只能指定备用地址。地址为默认蓝奏云时自动补默认提取码，
+     * 自定义地址视为无需密码（如需密码请改用带 {@link KeydroidxUpdateConfig} 的重载）。
      */
     public static void showResult(@NonNull Context context,
                                   @Nullable KeydroidxUpdateResult result,
@@ -72,7 +90,14 @@ public final class KeydroidxUpdateDialog {
             return;
         }
         String fallback = (fallbackUrl == null || fallbackUrl.trim().isEmpty())
-                ? KeydroidxUpdateConfig.DEFAULT_FALLBACK_URL : fallbackUrl;
+                ? KeydroidxUpdateConfig.DEFAULT_FALLBACK_URL : fallbackUrl.trim();
+        String password = KeydroidxUpdateConfig.DEFAULT_FALLBACK_URL.equals(fallback)
+                ? KeydroidxUpdateConfig.DEFAULT_FALLBACK_PASSWORD : "";
+        showResult(context, result, fallback, password);
+    }
+
+    private static void showResult(Context context, KeydroidxUpdateResult result,
+                                   String fallbackUrl, String fallbackPassword) {
         switch (result.status) {
             case UPDATE_AVAILABLE:
                 showUpdateAvailable(context, result);
@@ -82,7 +107,7 @@ public final class KeydroidxUpdateDialog {
                 break;
             case FAILED:
             default:
-                showFailed(context, fallback);
+                showFailed(context, fallbackUrl, fallbackPassword);
                 break;
         }
     }
@@ -111,10 +136,34 @@ public final class KeydroidxUpdateDialog {
                 .show();
     }
 
-    private static void showFailed(Context context, String fallbackUrl) {
+    private static void showFailed(Context context, String fallbackUrl, String fallbackPassword) {
+        final String password = fallbackPassword == null ? "" : fallbackPassword.trim();
+        // 备用地址是默认蓝奏云时用「蓝奏云」称呼，自定义地址用泛称「网盘」
+        String label = KeydroidxUpdateConfig.DEFAULT_FALLBACK_URL.equals(fallbackUrl)
+                ? KeydroidxUpdateConfig.DEFAULT_FALLBACK_LABEL : "网盘";
         new KeydroidxConfirmDialog(context, "检查更新失败",
-                "无法连接 GitHub 获取版本信息。\n可前往网盘手动下载最新版本。")
-                .setPositiveButton("网盘下载", () -> openUrl(context, fallbackUrl))
+                "无法连接 GitHub 获取版本信息。\n可前往" + label + "手动下载最新版本。")
+                .setPositiveButton("网盘下载", () -> openFallback(context, fallbackUrl, password))
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /**
+     * 打开备用网盘：有提取码时先弹提示，用户确认后才跳转浏览器；
+     * 无提取码（自定义网盘）直接打开。
+     */
+    public static void openFallback(@NonNull Context context,
+                                    @Nullable String url,
+                                    @Nullable String password) {
+        String pwd = password == null ? "" : password.trim();
+        if (pwd.isEmpty()) {
+            openUrl(context, url);
+            return;
+        }
+        new KeydroidxConfirmDialog(context, "网盘提取码",
+                "即将用浏览器打开网盘下载最新版本。\n\n提取码：" + pwd
+                        + "\n\n请先记下提取码，再在网盘页面输入。")
+                .setPositiveButton("去网盘", () -> openUrl(context, url))
                 .setNegativeButton("取消", null)
                 .show();
     }

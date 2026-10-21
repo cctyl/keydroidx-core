@@ -15,7 +15,7 @@ import java.util.List;
  * 供「更多应用」页面展示。各宿主关于页默认展示「除自己外」的全部应用，
  * 新增应用时只需在此处登记一行，三端关于页自动同步。
  * <p>
- * 同时内置生态统一的网盘地址常量，作为「更多应用」页底部的额外下载入口。
+ * 同时内置生态统一的网盘地址常量（百度网盘 + 蓝奏云），作为「更多应用」页底部的额外下载入口。
  */
 public final class KeydroidXApps {
 
@@ -47,11 +47,17 @@ public final class KeydroidXApps {
     //  统一网盘入口
     // ─────────────────────────────────────────────────────────────
 
-    /** 「更多应用」页底部展示的统一网盘地址。 */
+    /** 「更多应用」页底部展示的百度网盘地址。 */
     public static final String PAN_URL =
             "https://pan.baidu.com/s/1fA-sloEx9ERN-mK8wVXKzQ?pwd=fe66";
     public static final String PAN_LABEL = "百度网盘";
     public static final String PAN_CODE = "fe66";
+
+    /** 「更多应用」页底部展示的蓝奏云网盘地址（带提取码，跳转前需提示）。 */
+    public static final String LANZOU_URL =
+            "https://wwbbn.lanzouw.com/b01d7bpefi";
+    public static final String LANZOU_LABEL = "蓝奏云";
+    public static final String LANZOU_CODE = "6666";
 
     // ─────────────────────────────────────────────────────────────
     //  内置应用清单

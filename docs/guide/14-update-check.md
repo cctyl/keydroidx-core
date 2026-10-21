@@ -1,7 +1,7 @@
 # 14 · 检查更新（GitHub Release 版本对比）
 
 > 通过 GitHub Releases API 查询远端最新版本号，与宿主当前 `versionName` 对比。
-> GitHub 网络不畅、检查失败时，引导用户前往百度网盘手动下载。
+> GitHub 网络不畅、检查失败时，引导用户前往蓝奏云网盘手动下载（提取码 `6666`，跳转前弹窗提示）。
 > 仓库地址由调用者传入，因此**任何宿主应用**都能复用同一套检查逻辑。
 
 ## 一、设计定位
@@ -38,7 +38,7 @@ KeydroidxUpdateInfo { version, downloadUrl(apk 资产), changelog, ... }
 UPDATE_AVAILABLE / UP_TO_DATE ──主线程回调──▶ 宿主
     │
     └─ 任何异常（无网/超时/403/404/解析失败）→ FAILED
-         宿主引导用户前往 fallbackUrl（默认百度网盘）
+         宿主引导用户前往 fallbackUrl（默认蓝奏云，先提示提取码再跳转）
 ```
 
 要点：
@@ -89,13 +89,14 @@ KeydroidxUpdateDialog.checkAndShow(this,
 |---|---|---|---|
 | 有新版本 | 发现新版本（展示当前/最新版本号 + 更新说明摘要） | 「更新」→ 浏览器打开 APK 直链（无 APK 资产时打开 Release 页） | 取消 |
 | 已是最新 | 已是最新版本 | 确认 | 关闭 |
-| 检查失败 | 检查更新失败 | 「网盘下载」→ 跳转备用地址 | 取消 |
+| 检查失败 | 检查更新失败 | 「网盘下载」→ 先弹「网盘提取码」提示（默认 `6666`），确认后跳转备用地址 | 取消 |
 
 ### ③ 配置项一览
 
 ```java
 KeydroidxUpdateConfig config = new KeydroidxUpdateConfig("https://github.com/cctyl/keydroidx-launcher")
-        .setFallbackUrl(KeydroidxUpdateConfig.DEFAULT_FALLBACK_URL) // 失败备用下载地址
+        .setFallbackUrl(KeydroidxUpdateConfig.DEFAULT_FALLBACK_URL) // 失败备用下载地址（默认蓝奏云）
+        .setFallbackPassword(KeydroidxUpdateConfig.DEFAULT_FALLBACK_PASSWORD) // 备用网盘提取码（默认 6666，空串=无需密码）
         .setCurrentVersion(null)         // 不传则自动读宿主 versionName
         .setIncludePreRelease(false)     // 是否把 pre-release 纳入检查
         .setApkAssetKeyword(null)        // APK 资产匹配关键字；null = 任意 *.apk
@@ -134,7 +135,7 @@ public class KeydroidxUpdateInfo {
 ```java
 KeydroidxUpdateChecker.check(context, config, result -> {
     // 业务可先自行处理 result，再决定是否弹窗
-    KeydroidxUpdateDialog.showResult(context, result, config.getFallbackUrl());
+    KeydroidxUpdateDialog.showResult(context, result, config);
 });
 ```
 
@@ -190,7 +191,7 @@ KeydroidxAutoUpdateChecker.showPendingUpdateDialog(this, updateConfig);
 
 | 按键 | 行为 |
 |---|---|
-| LSK / CENTER | 「更新」→ 浏览器打开 APK 直链（无直链回退 Release 页 / 百度网盘） |
+| LSK / CENTER | 「更新」→ 浏览器打开 APK 直链（无直链回退 Release 页 / 蓝奏云网盘，带提取码提示） |
 | RSK | 「忽略此版本」→ 该版本永不再提醒 |
 | UP / DOWN | 滚动更新说明（触屏滑动同样可滚） |
 | BACK | 仅关闭（当天不再弹，次日再提醒） |

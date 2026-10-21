@@ -197,7 +197,7 @@ public final class KeydroidxAutoUpdateChecker {
                 // LSK / CENTER：前往下载（浏览器打开直链或 Release 页）
                 .setPositiveButton("更新", () -> {
                     KeydroidxUpdatePrefs.clearPendingUpdate(app);
-                    openDownloadUrl(activity, downloadUrl);
+                    openDownloadUrl(activity, downloadUrl, config);
                 })
                 // RSK：忽略该版本，直到出现更新的版本才恢复提醒
                 .setNegativeButton("忽略此版本", () -> {
@@ -266,9 +266,19 @@ public final class KeydroidxAutoUpdateChecker {
     }
 
     /** 用系统浏览器打开下载/兜底链接（不抛异常）。 */
-    private static void openDownloadUrl(Context context, String url) {
+    private static void openDownloadUrl(Context context, String url,
+                                        @Nullable KeydroidxUpdateConfig config) {
         if (url == null || url.trim().isEmpty()) {
-            url = KeydroidxUpdateConfig.DEFAULT_FALLBACK_URL;
+            // 没有直链也没有 Release 页：兜底到备用网盘，带密码时先提示提取码再跳转
+            String fallback = config != null
+                    ? config.getFallbackUrl() : KeydroidxUpdateConfig.DEFAULT_FALLBACK_URL;
+            String password = config != null
+                    ? config.getFallbackPassword() : KeydroidxUpdateConfig.DEFAULT_FALLBACK_PASSWORD;
+            if (context instanceof Activity && !((Activity) context).isFinishing()) {
+                KeydroidxUpdateDialog.openFallback(context, fallback, password);
+                return;
+            }
+            url = fallback;
         }
         try {
             Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));

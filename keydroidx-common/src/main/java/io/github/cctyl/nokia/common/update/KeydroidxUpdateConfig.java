@@ -14,7 +14,8 @@ import io.github.cctyl.nokia.common.log.KeydroidxLog;
  * <h3>接入示例</h3>
  * <pre>{@code
  * KeydroidxUpdateConfig config = new KeydroidxUpdateConfig("https://github.com/cctyl/keydroidx-launcher")
- *         .setFallbackUrl(KeydroidxUpdateConfig.DEFAULT_FALLBACK_URL);
+ *         .setFallbackUrl(KeydroidxUpdateConfig.DEFAULT_FALLBACK_URL)
+ *         .setFallbackPassword(KeydroidxUpdateConfig.DEFAULT_FALLBACK_PASSWORD);
  * }</pre>
  */
 public final class KeydroidxUpdateConfig {
@@ -22,10 +23,21 @@ public final class KeydroidxUpdateConfig {
     private static final String TAG = "KeydroidxUpdateConfig";
 
     /**
-     * 默认备用下载地址（百度网盘）。GitHub 网络不畅、检查失败时引导用户前往。
+     * 默认备用下载地址（蓝奏云）。GitHub 网络不畅、检查失败时引导用户前往。
      */
     public static final String DEFAULT_FALLBACK_URL =
-            "https://pan.baidu.com/s/1fA-sloEx9ERN-mK8wVXKzQ?pwd=fe66";
+            "https://wwbbn.lanzouw.com/b01d7bpefi";
+
+    /**
+     * 默认备用下载地址的网盘名称（弹窗文案用）。
+     */
+    public static final String DEFAULT_FALLBACK_LABEL = "蓝奏云";
+
+    /**
+     * 默认备用下载地址的提取码；为空表示该网盘无需密码。
+     * 蓝奏云分享链接带密码，跳转浏览器前必须先提示用户。
+     */
+    public static final String DEFAULT_FALLBACK_PASSWORD = "6666";
 
     /** GitHub API 基地址 */
     static final String GITHUB_API_BASE = "https://api.github.com/repos/";
@@ -34,6 +46,8 @@ public final class KeydroidxUpdateConfig {
     private final String repoUrl;
     /** 检查失败时的备用下载地址（默认 {@link #DEFAULT_FALLBACK_URL}） */
     private String fallbackUrl = DEFAULT_FALLBACK_URL;
+    /** 备用下载地址的提取码（默认 {@link #DEFAULT_FALLBACK_PASSWORD}，空串表示无需密码） */
+    private String fallbackPassword = DEFAULT_FALLBACK_PASSWORD;
     /** 当前版本号；为 null 时自动从宿主 PackageInfo 读取 versionName */
     private String currentVersion;
     /** 是否把 pre-release 也纳入检查（默认 false，只看正式 Release） */
@@ -146,7 +160,22 @@ public final class KeydroidxUpdateConfig {
     // ───────────────────────── 链式配置 ─────────────────────────
 
     public KeydroidxUpdateConfig setFallbackUrl(String fallbackUrl) {
+        String url = fallbackUrl == null ? "" : fallbackUrl.trim();
+        // 换成自定义网盘时清掉默认提取码，避免把蓝奏云的 6666 误提示给别的网盘；
+        // 需要密码时再链式调用 setFallbackPassword(...)
+        if (!url.isEmpty() && !DEFAULT_FALLBACK_URL.equals(url)
+                && DEFAULT_FALLBACK_PASSWORD.equals(fallbackPassword)) {
+            fallbackPassword = "";
+        }
         this.fallbackUrl = fallbackUrl;
+        return this;
+    }
+
+    /**
+     * 设置备用网盘提取码；传空串表示该网盘无需密码（弹窗不再提示提取码）。
+     */
+    public KeydroidxUpdateConfig setFallbackPassword(String fallbackPassword) {
+        this.fallbackPassword = fallbackPassword;
         return this;
     }
 
@@ -173,6 +202,11 @@ public final class KeydroidxUpdateConfig {
     public String getFallbackUrl() {
         return (fallbackUrl == null || fallbackUrl.trim().isEmpty())
                 ? DEFAULT_FALLBACK_URL : fallbackUrl;
+    }
+
+    /** 备用网盘提取码；未配置时为 {@link #DEFAULT_FALLBACK_PASSWORD}（可能为空串） */
+    public String getFallbackPassword() {
+        return fallbackPassword == null ? "" : fallbackPassword.trim();
     }
 
     public boolean isIncludePreRelease() {
