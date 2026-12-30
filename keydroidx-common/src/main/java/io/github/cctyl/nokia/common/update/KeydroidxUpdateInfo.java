@@ -1,56 +1,40 @@
 package io.github.cctyl.nokia.common.update;
 
 /**
- * GitHub Release 解析结果（一次检查拿到的最新版本信息）。
- *
- * <p>字段直接对应 GitHub Releases API 的返回，已做空值与长度归一，
- * 宿主可直接拿来渲染自己的更新界面。</p>
+ * 一次检查拿到的远端最新版本信息（平台 {@code /config} 下发）。
  */
 public class KeydroidxUpdateInfo {
 
-    /** 归一化版本号（tag 去掉 v/V 前缀与首尾空白），如 "1.4.0" */
-    public final String version;
-    /** GitHub 上原始 tag 名，如 "v1.4.0" */
-    public final String tagName;
-    /** Release 标题，可能为 null */
-    public final String releaseName;
-    /** Release 页面地址（浏览器可打开） */
-    public final String htmlUrl;
-    /** 首个匹配到的 APK 资产下载地址；没有 APK 资产时为 null */
+    /** 远端最新 Version Code（Android versionCode，单调递增） */
+    public final long versionCode;
+    /** 更新链接（来自变量 update_url，可能是网盘链接或文件直链）；可能为 null */
     public final String downloadUrl;
-    /** APK 资产文件名；没有 APK 资产时为 null */
-    public final String assetName;
-    /** APK 资产字节数；未知为 -1 */
-    public final long assetSize;
-    /** 更新说明（Release body），已裁剪空白；可能为 null */
+    /** 保留兼容字段；检查更新不再从变量解析网页地址，始终为 null */
+    public final String htmlUrl;
+    /** 更新说明（来自变量 changelog / release_notes / update_log）；可能为 null */
     public final String changelog;
-    /** 发布时间字符串（ISO-8601 原始值）；可能为 null */
-    public final String publishTime;
 
-    public KeydroidxUpdateInfo(String version, String tagName, String releaseName, String htmlUrl,
-                           String downloadUrl, String assetName, long assetSize,
-                           String changelog, String publishTime) {
-        this.version = version;
-        this.tagName = tagName;
-        this.releaseName = releaseName;
-        this.htmlUrl = htmlUrl;
-        this.downloadUrl = downloadUrl;
-        this.assetName = assetName;
-        this.assetSize = assetSize;
-        this.changelog = changelog;
-        this.publishTime = publishTime;
+    public KeydroidxUpdateInfo(long versionCode, String downloadUrl, String htmlUrl, String changelog) {
+        this.versionCode = versionCode;
+        this.downloadUrl = emptyToNull(downloadUrl);
+        this.htmlUrl = emptyToNull(htmlUrl);
+        this.changelog = emptyToNull(changelog);
     }
 
-    /** 该版本是否比传入的当前版本更新 */
-    public boolean isNewerThan(String currentVersion) {
-        return KeydroidxUpdateChecker.compareVersion(version, currentVersion) > 0;
+    private static String emptyToNull(String s) {
+        return (s == null || s.trim().isEmpty()) ? null : s.trim();
+    }
+
+    /** 该版本是否比传入的当前 Version Code 更新 */
+    public boolean isNewerThan(long currentVersionCode) {
+        return versionCode > currentVersionCode;
     }
 
     /**
-     * 实际可用于下载的 URL：优先 APK 直链，没有 APK 资产时退回 Release 页面。
+     * 实际可用于下载的 URL：优先直链，没有时退回网页地址。
      */
     public String resolveDownloadUrl() {
-        if (downloadUrl != null && !downloadUrl.trim().isEmpty()) {
+        if (downloadUrl != null) {
             return downloadUrl;
         }
         return htmlUrl;
@@ -58,7 +42,7 @@ public class KeydroidxUpdateInfo {
 
     @Override
     public String toString() {
-        return "KeydroidxUpdateInfo{version=" + version + ", tag=" + tagName
+        return "KeydroidxUpdateInfo{versionCode=" + versionCode
                 + ", downloadUrl=" + downloadUrl + "}";
     }
 }

@@ -36,6 +36,43 @@ public final class DeviceInfoCollector {
     }
 
     /**
+     * 读取设备标识（ANDROID_ID），供 /upload 的 device_id 与 /install 的 device_id 共用。
+     *
+     * <p>Android 8+ 的 ANDROID_ID 按 (签名 key, 用户, 设备) 作用域隔离，
+     * 不同签名的 APP 拿到的值不一样——服务端也按 (app, device_id) 去重，与此一致。</p>
+     *
+     * @return 去除首尾空白后的设备 ID；取不到、空白、unknown 或全零时返回 null
+     */
+    @android.annotation.SuppressLint("HardwareIds")
+    public static String readDeviceId(Context context) {
+        if (context == null) {
+            return null;
+        }
+        try {
+            String id = Settings.Secure.getString(
+                    context.getContentResolver(), Settings.Secure.ANDROID_ID);
+            if (id == null) {
+                return null;
+            }
+            id = id.trim();
+            if (id.isEmpty() || "unknown".equalsIgnoreCase(id)) {
+                return null;
+            }
+            boolean allZero = true;
+            for (int i = 0; i < id.length(); i++) {
+                if (id.charAt(i) != '0') {
+                    allZero = false;
+                    break;
+                }
+            }
+            return allZero ? null : id;
+        } catch (Throwable t) {
+            KeydroidxLog.w(TAG, "read device id failed: " + t.getMessage());
+            return null;
+        }
+    }
+
+    /**
      * 采集设备信息（品牌、型号、系统版本、内存、CPU 型号/核心/主频、GPU 渲染器、
      * Android 设备 ID 等）。
      *

@@ -6,7 +6,7 @@ import java.io.File;
  * 反馈上报全局配置。
  *
  * <p>宿主 APP 在 Application.onCreate 或入口处通过 {@link KeydroidxFeedback#init(KeydroidxFeedbackConfig)}
- * 注册一次。服务地址与通信密钥由接入方从服务端分发并注入（值来自宿主 BuildConfig，
+ * 注册一次。服务地址与网关 Token 密钥由接入方注入（值来自宿主 BuildConfig，
  * 绝不入库、不进 SDK）。</p>
  *
  * <p>配置中只保留一个 {@code baseUrl}（服务端根地址，如 {@code "https://your.server.com"}），
@@ -15,13 +15,16 @@ import java.io.File;
  *   <li>反馈上传：{@link #resolveUploadUrl()} → {@code baseUrl + "/upload"}</li>
  *   <li>安装统计：{@link #resolveInstallUrl()} → {@code baseUrl + "/install"}</li>
  * </ul>
+ *
+ * <p>后端本身不再做请求签名鉴权，鉴权由前置网关负责：SDK 每次请求都会用
+ * {@link #tokenSecret} 生成动态 {@code Token} 请求头。</p>
  */
 public class KeydroidxFeedbackConfig {
 
-    /** 服务端根地址，如 "https://your.server.com"（不带任何接口路径） */
+    /** 服务端根地址（可带网关前缀），如 "https://your.server.com/api/prefix"（不带任何接口路径） */
     public final String baseUrl;
-    /** 通信密钥十六进制字符串（由服务端分发，绝不入库） */
-    public final String secretKeyHex;
+    /** 网关动态 Token 密钥（任意字符串，由网关服务配置分发，绝不入库） */
+    public final String tokenSecret;
     /** 应用标识，如 "myapp" */
     public final String appName;
     /** 应用版本名，如 "1.0.0" */
@@ -32,33 +35,32 @@ public class KeydroidxFeedbackConfig {
      */
     public final File logDir;
 
-    public KeydroidxFeedbackConfig(String baseUrl, String secretKeyHex,
+    public KeydroidxFeedbackConfig(String baseUrl, String tokenSecret,
                                    String appName, String appVersion, File logDir) {
         this.baseUrl = baseUrl;
-        this.secretKeyHex = secretKeyHex;
+        this.tokenSecret = tokenSecret;
         this.appName = appName;
         this.appVersion = appVersion;
         this.logDir = logDir;
     }
 
-    public KeydroidxFeedbackConfig(String baseUrl, String secretKeyHex,
+    public KeydroidxFeedbackConfig(String baseUrl, String tokenSecret,
                                    String appName, String appVersion) {
-        this(baseUrl, secretKeyHex, appName, appVersion, null);
+        this(baseUrl, tokenSecret, appName, appVersion, null);
     }
 
     /** 旧版 host/port 构造向后兼容 */
     @Deprecated
-    public KeydroidxFeedbackConfig(String host, int port, String secretKeyHex,
+    public KeydroidxFeedbackConfig(String host, int port, String tokenSecret,
                                    String appName, String appVersion, File logDir) {
         this((host != null && !host.trim().isEmpty()) ? "http://" + host + ":" + port : "",
-                secretKeyHex, appName, appVersion, logDir);
+                tokenSecret, appName, appVersion, logDir);
     }
 
-    /** 校验配置是否有效（baseUrl 与密钥均不为空） */
+    /** 校验配置是否有效（baseUrl 与网关 Token 密钥均不为空） */
     public boolean isValid() {
         return baseUrl != null && !baseUrl.trim().isEmpty()
-                && secretKeyHex != null && !secretKeyHex.trim().isEmpty()
-                && secretKeyHex.trim().length() % 2 == 0;
+                && tokenSecret != null && !tokenSecret.trim().isEmpty();
     }
 
     /**

@@ -15,7 +15,7 @@ import java.util.Locale;
  * <p>存储项：</p>
  * <ul>
  *   <li>{@code auto_check_enabled}：自动检查开关，默认开启；</li>
- *   <li>{@code ignored_version}：用户选择忽略的版本号，此后只有比它更新的版本才会再提醒；</li>
+ *   <li>{@code ignored_version_code}：用户选择忽略的 Version Code，此后只有更大的 Version Code 才会再提醒；</li>
  *   <li>{@code last_check_day}：上次成功检查的日期（yyyyMMdd），实现「一天最多检查一次」；</li>
  *   <li>{@code pending_update}：每日检查发现、等待进入应用后弹窗提醒的新版本信息（JSON）。</li>
  * </ul>
@@ -24,7 +24,7 @@ public final class KeydroidxUpdatePrefs {
 
     private static final String PREFS_NAME = "nokia_update_prefs";
     private static final String KEY_AUTO_CHECK_ENABLED = "auto_check_enabled";
-    private static final String KEY_IGNORED_VERSION = "ignored_version";
+    private static final String KEY_IGNORED_VERSION_CODE = "ignored_version_code";
     private static final String KEY_LAST_CHECK_DAY = "last_check_day";
     private static final String KEY_LAST_REMIND_DAY = "last_remind_day";
     private static final String KEY_PENDING_UPDATE = "pending_update";
@@ -61,21 +61,20 @@ public final class KeydroidxUpdatePrefs {
 
     // ───────────────────────── 忽略本版本 ─────────────────────────
 
-    /** 用户忽略的版本号（归一化，无 v 前缀）；从未忽略返回 ""。 */
-    public static String getIgnoredVersion(Context context) {
-        return prefs(context).getString(KEY_IGNORED_VERSION, "");
+    /** 用户忽略的 Version Code；从未忽略返回 0。 */
+    public static long getIgnoredVersionCode(Context context) {
+        return prefs(context).getLong(KEY_IGNORED_VERSION_CODE, 0L);
     }
 
     /**
-     * 忽略指定版本：直到远端出现比它更新的版本，才恢复更新通知。
+     * 忽略指定 Version Code：直到远端出现更大的 Version Code，才恢复更新通知。
      */
-    public static void setIgnoredVersion(Context context, String version) {
-        prefs(context).edit().putString(KEY_IGNORED_VERSION,
-                version == null ? "" : version.trim()).apply();
+    public static void setIgnoredVersionCode(Context context, long versionCode) {
+        prefs(context).edit().putLong(KEY_IGNORED_VERSION_CODE, versionCode).apply();
     }
 
-    public static void clearIgnoredVersion(Context context) {
-        prefs(context).edit().remove(KEY_IGNORED_VERSION).apply();
+    public static void clearIgnoredVersionCode(Context context) {
+        prefs(context).edit().remove(KEY_IGNORED_VERSION_CODE).apply();
     }
 
     // ───────────────────────── 按天节流 ─────────────────────────
@@ -118,16 +117,15 @@ public final class KeydroidxUpdatePrefs {
         }
         try {
             JSONObject o = new JSONObject(json);
+            long versionCode = o.optLong("version_code", 0L);
+            if (versionCode <= 0) {
+                return null;
+            }
             return new KeydroidxUpdateInfo(
-                    o.optString("version", ""),
-                    o.optString("tag", ""),
-                    o.optString("name", null),
-                    o.optString("html_url", null),
-                    o.optString("download_url", null),
-                    o.optString("asset_name", null),
-                    o.optLong("asset_size", -1),
-                    o.optString("changelog", null),
-                    null);
+                    versionCode,
+                    o.isNull("download_url") ? null : o.optString("download_url", null),
+                    o.isNull("html_url") ? null : o.optString("html_url", null),
+                    o.isNull("changelog") ? null : o.optString("changelog", null));
         } catch (Throwable t) {
             return null;
         }
@@ -135,26 +133,18 @@ public final class KeydroidxUpdatePrefs {
 
     /** 记录待提醒的新版本（弹窗展示用；更新说明截断到 400 字符）。 */
     public static void setPendingUpdate(Context context, KeydroidxUpdateInfo info) {
-        if (info == null || info.version == null || info.version.isEmpty()) {
+        if (info == null || info.versionCode <= 0) {
             return;
         }
         try {
             JSONObject o = new JSONObject();
-            o.put("version", info.version);
-            o.put("tag", info.tagName == null ? "" : info.tagName);
-            if (info.releaseName != null) {
-                o.put("name", info.releaseName);
-            }
+            o.put("version_code", info.versionCode);
             if (info.htmlUrl != null) {
                 o.put("html_url", info.htmlUrl);
             }
             if (info.downloadUrl != null) {
                 o.put("download_url", info.downloadUrl);
             }
-            if (info.assetName != null) {
-                o.put("asset_name", info.assetName);
-            }
-            o.put("asset_size", info.assetSize);
             if (info.changelog != null) {
                 String cl = info.changelog.length() > MAX_STORED_CHANGELOG
                         ? info.changelog.substring(0, MAX_STORED_CHANGELOG) : info.changelog;

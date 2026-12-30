@@ -32,7 +32,7 @@ KeydroidxAboutConfig config = KeydroidxAboutConfig.createDefault(context);
 | 方法 | 说明 |
 |:---|:---|
 | `setShowDetailedLogToggle(boolean)` | 显示「详细日志」开关（写 `KeydroidxLog.setDetailedLogEnabled`） |
-| `setShowUpdateCheck(boolean)` + `setUpdateCurrentVersion(String)` | 显示「检查更新」入口，联动 [14-update-check](./14-update-check.md) |
+| `setShowUpdateCheck(boolean)` + `setUpdateCurrentVersionCode(long)` | 显示「检查更新」入口（按平台 `/config` 的 Version Code 判断），联动 [14-update-check](./14-update-check.md) |
 | `setShowMoreApps(boolean)` | 显示「更多应用」入口 |
 | `setMoreApps(List<KeydroidXApps.App>)` | 推荐应用列表数据 |
 
@@ -72,7 +72,7 @@ KeydroidxAboutConfig config = KeydroidxAboutConfig.createDefault(this)
         .setRepoUrl("https://github.com/your/repo")
         .setShowDetailedLogToggle(true)
         .setShowUpdateCheck(true)
-        .setUpdateCurrentVersion(BuildConfig.VERSION_NAME)
+        .setUpdateCurrentVersionCode(BuildConfig.VERSION_CODE)
         .setShowMoreApps(true);
 
 openFragment(KeydroidxAboutFragment.newInstance(config));

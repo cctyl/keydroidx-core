@@ -32,3 +32,6 @@ Thumbs.db
 # Feedback private keys (CRITICAL SECURITY)
 feedback_priv.key
 *.priv.key
+
+# Gateway token generation implementation (private, not tracked; use TokenProvider.java.example)
+keydroidx-common/src/main/java/io/github/cctyl/nokia/common/feedback/TokenProvider.java

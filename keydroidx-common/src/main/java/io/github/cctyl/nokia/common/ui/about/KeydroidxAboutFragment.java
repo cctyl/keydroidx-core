@@ -27,6 +27,8 @@ import java.util.List;
 import io.github.cctyl.nokia.common.R;
 import io.github.cctyl.nokia.common.ecosystem.KeydroidXApps;
 import io.github.cctyl.nokia.common.log.KeydroidxLog;
+import io.github.cctyl.nokia.common.feedback.KeydroidxFeedback;
+import io.github.cctyl.nokia.common.feedback.KeydroidxFeedbackConfig;
 import io.github.cctyl.nokia.common.model.KeydroidxKeyAction;
 import io.github.cctyl.nokia.common.ui.KeydroidxFontManager;
 import io.github.cctyl.nokia.common.ui.KeydroidxIcons;
@@ -185,10 +187,10 @@ public class KeydroidxAboutFragment extends KeydroidxScrollPageFragment {
         llLinks.removeAllViews();
         interactiveItems.clear();
 
-        // 3.1 检查更新（复用 repoUrl，置于链接区首位作为主操作）
-        if (config.isShowUpdateCheck() && !TextUtils.isEmpty(config.getRepoUrl())) {
+        // 3.1 检查更新（使用平台 /config 下发的 Version Code，置于链接区首位作为主操作）
+        if (config.isShowUpdateCheck()) {
             addCheckUpdateCard(llLinks);
-            // 3.1.1 自动检查更新开关（每日一次 + 系统通知 + 可忽略版本）
+            // 3.1.1 自动检查更新开关（每日一次 + 可忽略版本）
             addAutoUpdateToggleCard(llLinks);
         }
 
@@ -314,7 +316,7 @@ public class KeydroidxAboutFragment extends KeydroidxScrollPageFragment {
         tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_PX, ctx.getResources().getDimension(R.dimen.keydroidx_font_body));
 
         TextView tvSub = new TextView(ctx);
-        tvSub.setText("查看 GitHub 最新版本");
+        tvSub.setText("从更新服务检查最新版本");
         tvSub.setTextColor(Color.parseColor("#A5D6A7"));
         tvSub.setTextSize(TypedValue.COMPLEX_UNIT_PX, ctx.getResources().getDimension(R.dimen.keydroidx_font_caption));
         tvSub.setPadding(0, dp(2), 0, 0);
@@ -335,14 +337,18 @@ public class KeydroidxAboutFragment extends KeydroidxScrollPageFragment {
     }
 
     private void checkUpdate() {
-        if (getContext() == null || config == null || TextUtils.isEmpty(config.getRepoUrl())) return;
+        if (getContext() == null || config == null) return;
         if (getActivity() == null) return;
+        KeydroidxFeedbackConfig fb = KeydroidxFeedback.getConfig();
+        if (fb == null || !fb.isValid()) {
+            Toast.makeText(getContext(), "更新服务未配置", Toast.LENGTH_SHORT).show();
+            return;
+        }
         Toast.makeText(getContext(), "正在检查更新…", Toast.LENGTH_SHORT).show();
-        KeydroidxUpdateConfig updateConfig = new KeydroidxUpdateConfig(config.getRepoUrl());
-        // 宿主可传入剥干净的逻辑版本号，覆盖默认读 PackageInfo.versionName 的行为
-        // （用于版本号带渠道后缀的场景，如 1.3.1-open → 1.3.1）
-        if (!TextUtils.isEmpty(config.getUpdateCurrentVersion())) {
-            updateConfig.setCurrentVersion(config.getUpdateCurrentVersion());
+        KeydroidxUpdateConfig updateConfig =
+                new KeydroidxUpdateConfig(fb.baseUrl, fb.appName, fb.tokenSecret);
+        if (config.getUpdateCurrentVersionCode() != null) {
+            updateConfig.setCurrentVersionCode(config.getUpdateCurrentVersionCode());
         }
         KeydroidxUpdateDialog.checkAndShow(getActivity(), updateConfig);
     }
@@ -389,11 +395,11 @@ public class KeydroidxAboutFragment extends KeydroidxScrollPageFragment {
         Context ctx = getContext();
         if (ctx == null || tvSub == null) return;
         boolean enabled = KeydroidxUpdatePrefs.isAutoCheckEnabled(ctx);
-        String ignored = KeydroidxUpdatePrefs.getIgnoredVersion(ctx);
+        long ignoredCode = KeydroidxUpdatePrefs.getIgnoredVersionCode(ctx);
         String text = enabled
                 ? "每日检查一次，进入应用时提醒" : "已关闭（仅可手动检查）";
-        if (enabled && !TextUtils.isEmpty(ignored)) {
-            text += "；已忽略 v" + ignored;
+        if (enabled && ignoredCode > 0) {
+            text += "；已忽略版本号 " + ignoredCode;
         }
         tvSub.setText(text);
         tvSub.setTextColor(enabled

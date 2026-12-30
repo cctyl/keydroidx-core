@@ -54,7 +54,7 @@ KeydroidxAboutActivity.start(context);
 KeydroidxAboutConfig config = KeydroidxAboutConfig.createDefault(context)
         .setDescription("...")
         .setShowUpdateCheck(true)
-        .setUpdateCurrentVersion(BuildConfig.VERSION_NAME);
+        .setUpdateCurrentVersionCode(BuildConfig.VERSION_CODE);
 KeydroidxAboutActivity.start(context, config);
 ```
 
@@ -72,7 +72,7 @@ startActivity(new Intent(context, KeydroidxFeedbackActivity.class));
 // Application.onCreate 中
 KeydroidxFeedback.init(new KeydroidxFeedbackConfig(
         BuildConfig.FEEDBACK_URL,
-        BuildConfig.FEEDBACK_SECRET_KEY,
+        BuildConfig.FEEDBACK_TOKEN_SECRET,
         "myapp",
         BuildConfig.VERSION_NAME,
         null));

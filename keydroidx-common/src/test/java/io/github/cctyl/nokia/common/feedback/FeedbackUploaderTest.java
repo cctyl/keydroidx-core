@@ -1,15 +1,12 @@
 package io.github.cctyl.nokia.common.feedback;
 
+import org.json.JSONObject;
 import org.junit.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
-
-import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
@@ -17,30 +14,14 @@ import static org.junit.Assert.assertTrue;
 public class FeedbackUploaderTest {
 
     @Test
-    public void testHexConversion() {
+    public void testBytesToHex() {
         byte[] original = new byte[]{0x00, 0x01, 0x0f, 0x10, (byte) 0xaa, (byte) 0xff};
-        String hex = FeedbackUploader.bytesToHex(original);
-        assertEquals("00010f10aaff", hex);
-        byte[] parsed = FeedbackUploader.hexToBytes(hex);
-        assertArrayEquals(original, parsed);
+        assertEquals("00010f10aaff", FeedbackUploader.bytesToHex(original));
     }
 
     @Test
-    public void testComputeAccessKey() throws Exception {
-        byte[] secretKey = "test-secret-key-12345".getBytes(StandardCharsets.UTF_8);
-        long timestamp = 1712345678900L;
-        String nonce = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
-
-        String accessKey = FeedbackUploader.computeAccessKey(secretKey, timestamp, nonce);
-        assertNotNull(accessKey);
-        assertEquals(64, accessKey.length()); // SHA256 hex is 64 chars
-
-        // Verify with Java standard Mac directly
-        Mac mac = Mac.getInstance("HmacSHA256");
-        mac.init(new SecretKeySpec(secretKey, "HmacSHA256"));
-        byte[] msg = (timestamp + ":" + nonce).getBytes(StandardCharsets.UTF_8);
-        byte[] expectedBytes = mac.doFinal(msg);
-        assertEquals(FeedbackUploader.bytesToHex(expectedBytes), accessKey);
+    public void testTokenProviderReturnsToken() {
+        assertNotNull(TokenProvider.createToken("test-token-secret"));
     }
 
     @Test
@@ -53,18 +34,27 @@ public class FeedbackUploaderTest {
         String json = FeedbackUploader.buildMetaJson(
                 "demoApp",
                 "1.0.0",
+                "device-abc123",
+                "android",
+                "13",
                 "user@example.com",
                 "App crashed when opening menu",
                 extras
         );
 
-        assertTrue(json.contains("\"app\":\"demoApp\""));
-        assertTrue(json.contains("\"app_version\":\"1.0.0\""));
-        assertTrue(json.contains("\"contact\":\"user@example.com\""));
-        assertTrue(json.contains("\"comment\":\"App crashed when opening menu\""));
-        assertTrue(json.contains("\"brand\":\"Nokia\""));
-        assertTrue(json.contains("\"api_level\":28"));
-        assertTrue(json.contains("\"is_root\":false"));
+        JSONObject obj = new JSONObject(json);
+        assertEquals("demoApp", obj.getString("app"));
+        assertEquals("1.0.0", obj.getString("app_version"));
+        assertEquals("device-abc123", obj.getString("device_id"));
+        assertEquals("android", obj.getString("system_name"));
+        assertEquals("13", obj.getString("system_version"));
+        assertEquals("user@example.com", obj.getString("contact"));
+        assertEquals("App crashed when opening menu", obj.getString("comment"));
+        JSONObject ex = obj.getJSONObject("extras");
+        assertEquals("Nokia", ex.getString("brand"));
+        assertEquals(28, ex.getInt("api_level"));
+        assertEquals(false, ex.getBoolean("is_root"));
+        assertTrue("不再发送旧字段 os_version", !obj.has("os_version"));
     }
 
     /**
@@ -81,10 +71,11 @@ public class FeedbackUploaderTest {
         String longComment = sb.toString();
 
         String json = FeedbackUploader.buildMetaJson(
-                "demoApp", "1.0.0", "user@example.com", longComment, null);
+                "demoApp", "1.0.0", "device-abc123", "android", "13",
+                "user@example.com", longComment, null);
 
         // 提取 comment 值并验证其 UTF-8 字节数 ≤ 500
-        org.json.JSONObject obj = new org.json.JSONObject(json);
+        JSONObject obj = new JSONObject(json);
         String comment = obj.getString("comment");
         int bytes = comment.getBytes(StandardCharsets.UTF_8).length;
         assertTrue("comment UTF-8 bytes = " + bytes + " must be <= 500", bytes <= 500);
@@ -94,5 +85,37 @@ public class FeedbackUploaderTest {
         for (char c : comment.toCharArray()) {
             assertTrue("truncated comment contains non-trimmed char", c == '测');
         }
+    }
+
+    @Test
+    public void buildInstallJson_usesNewIdentityFields() throws Exception {
+        Map<String, Object> extras = new LinkedHashMap<>();
+        extras.put("device_brand", "Nokia");
+        extras.put("device_model", "N900");
+        extras.put("android_version", "13");
+        extras.put("android_api", 33);
+        extras.put("cpu_cores", 4);
+        extras.put("total_mem_mb", 2048);
+
+        String json = InstallUploader.buildInstallJson(
+                "keydroidx-sample", "1.1", "android-id-123", "android", "13", extras);
+
+        JSONObject obj = new JSONObject(json);
+        assertEquals("keydroidx-sample", obj.getString("app"));
+        assertEquals("1.1", obj.getString("app_version"));
+        assertEquals("android-id-123", obj.getString("device_id"));
+        assertEquals("android", obj.getString("system_name"));
+        assertEquals("13", obj.getString("system_version"));
+        assertEquals("Nokia", obj.getString("device_brand"));
+        assertEquals("N900", obj.getString("device_model"));
+        assertEquals(33, obj.getInt("android_api"));
+        assertEquals(4, obj.getInt("cpu_cores"));
+        assertTrue("不再发送旧字段 android_id", !obj.has("android_id"));
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void buildInstallJson_rejectsMissingDeviceId() throws Exception {
+        InstallUploader.buildInstallJson(
+                "keydroidx-sample", "1.1", "", "android", "13", null);
     }
 }

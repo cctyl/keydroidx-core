@@ -18,7 +18,7 @@ import io.github.cctyl.nokia.common.log.KeydroidxLog;
  * <pre>
  *   KeydroidxFeedback.init(new KeydroidxFeedbackConfig(
  *       BuildConfig.FEEDBACK_URL,
- *       BuildConfig.FEEDBACK_SECRET_KEY,
+ *       BuildConfig.FEEDBACK_TOKEN_SECRET,
  *       "myapp",
  *       BuildConfig.VERSION_NAME,
  *       null)); // null = 使用默认日志目录 Android/data/&lt;包名&gt;/files/log
@@ -71,6 +71,9 @@ public class KeydroidxFeedback {
     /**
      * 异步提交反馈。
      *
+     * <p>任何失败（未配置、缺必填字段、无网络、超时、服务端异常）都只会通过回调返回
+     * {@code false} 并写日志，绝不抛出异常影响宿主。</p>
+     *
      * @param context   上下文，用于兜底解析默认日志目录及设备信息 extras
      * @param contact   联系方式（QQ / 微信 / 邮箱等，必填）
      * @param comment   问题描述（可选）
@@ -84,6 +87,23 @@ public class KeydroidxFeedback {
                               Map<String, Object> extraInfo,
                               boolean attachLog,
                               Callback callback) {
+        try {
+            submitInternal(context, contact, comment, extraInfo, attachLog, callback);
+        } catch (Throwable t) {
+            KeydroidxLog.w(TAG, "submit aborted by unexpected error: "
+                    + t.getClass().getSimpleName() + ": " + t.getMessage(), t);
+            if (callback != null) {
+                callback.onResult(false);
+            }
+        }
+    }
+
+    private static void submitInternal(Context context,
+                                       String contact,
+                                       String comment,
+                                       Map<String, Object> extraInfo,
+                                       boolean attachLog,
+                                       Callback callback) {
         KeydroidxFeedbackConfig cfg = sCachedConfig;
         if (cfg == null || !cfg.isValid()) {
             KeydroidxLog.w(TAG, "submit aborted: KeydroidxFeedbackConfig not initialized or invalid");
@@ -101,6 +121,16 @@ public class KeydroidxFeedback {
             return;
         }
 
+        // 服务端要求 device_id 必填（ANDROID_ID），取不到时直接失败而不是发一条无效反馈。
+        String deviceId = DeviceInfoCollector.readDeviceId(context);
+        if (deviceId == null) {
+            KeydroidxLog.w(TAG, "submit aborted: device_id unavailable");
+            if (callback != null) {
+                callback.onResult(false);
+            }
+            return;
+        }
+
         File logDir = resolveLogDir(context);
 
         Map<String, Object> extras = DeviceInfoCollector.collect(context);
@@ -110,9 +140,10 @@ public class KeydroidxFeedback {
 
         FeedbackRequest req = new FeedbackRequest(
                 cfg.resolveUploadUrl(),
-                cfg.secretKeyHex,
+                cfg.tokenSecret,
                 cfg.appName,
                 cfg.appVersion,
+                deviceId,
                 contact,
                 comment,
                 logDir,
@@ -129,21 +160,29 @@ public class KeydroidxFeedback {
         sExecutor.execute(new Runnable() {
             @Override
             public void run() {
-                final boolean success = FeedbackUploader.submit(
-                        req.uploadUrl,
-                        req.secretKeyHex,
-                        req.appName,
-                        req.appVersion,
-                        req.contact,
-                        req.comment,
-                        req.attachLog ? req.logDir : null,
-                        req.extras);
+                boolean success = false;
+                try {
+                    success = FeedbackUploader.submit(
+                            req.uploadUrl,
+                            req.tokenSecret,
+                            req.appName,
+                            req.appVersion,
+                            req.deviceId,
+                            req.contact,
+                            req.comment,
+                            req.attachLog ? req.logDir : null,
+                            req.extras);
+                } catch (Throwable t) {
+                    KeydroidxLog.w(TAG, "doSubmit unexpected error: "
+                            + t.getClass().getSimpleName() + ": " + t.getMessage(), t);
+                }
 
+                final boolean ok = success;
                 if (callback != null) {
                     sMainHandler.post(new Runnable() {
                         @Override
                         public void run() {
-                            callback.onResult(success);
+                            callback.onResult(ok);
                         }
                     });
                 }

@@ -18,8 +18,8 @@ import io.github.cctyl.nokia.common.log.KeydroidxLog;
  * <h3>分两步接入（宿主 Application 与主界面各一行）</h3>
  * <pre>{@code
  * // 1) Application.attachBaseContext 主进程块：每日后台检查（建议延迟数百毫秒以上）
- * KeydroidxAutoUpdateChecker.checkOncePerDay(this,
- *         new KeydroidxUpdateConfig("https://github.com/cctyl/keydroidx-launcher"), 8000);
+ * KeydroidxUpdateConfig config = new KeydroidxUpdateConfig(baseUrl, "myapp", tokenSecret);
+ * KeydroidxAutoUpdateChecker.checkOncePerDay(this, config, 8000);
  *
  * // 2) 主界面 Activity.onCreate（向导/首帧完成之后）：有待提醒版本则弹出确认弹窗
  * KeydroidxAutoUpdateChecker.showPendingUpdateDialog(this, updateConfig);
@@ -32,8 +32,8 @@ import io.github.cctyl.nokia.common.log.KeydroidxLog;
  *   <li>发现新版本且未被用户忽略 → 存「待提醒」记录，等宿主主界面调用
  *       {@link #showPendingUpdateDialog} 弹窗；</li>
  *   <li>弹窗每天最多一次：弹出当天（含用户 BACK 关闭）不再重弹，次日恢复；</li>
- *   <li>弹窗：LSK「更新」= 浏览器打开 APK 直链（无直链时打开 Release 页）；
- *       RSK「忽略此版本」= 该版本永不再提醒，直到出现更新的版本；BACK = 仅关闭，
+ *   <li>弹窗：LSK「更新」= 浏览器打开变量下发的下载地址（无地址时回退备用网盘）；
+ *       RSK「忽略此版本」= 该 Version Code 永不再提醒，直到出现更大的 Version Code；BACK = 仅关闭，
  *       当天不再弹、次日再提醒。</li>
  * </ul>
  *
@@ -134,15 +134,14 @@ public final class KeydroidxAutoUpdateChecker {
 
     /** 新版本未被用户忽略时写入「待提醒」记录（弹窗数据源）。 */
     private static void stashPending(Context app, KeydroidxUpdateInfo info) {
-        String ignored = KeydroidxUpdatePrefs.getIgnoredVersion(app);
-        if (!ignored.isEmpty()
-                && KeydroidxUpdateChecker.compareVersion(info.version, ignored) <= 0) {
-            KeydroidxLog.d(TAG, "version " + info.version
+        long ignored = KeydroidxUpdatePrefs.getIgnoredVersionCode(app);
+        if (ignored > 0 && info.versionCode <= ignored) {
+            KeydroidxLog.d(TAG, "versionCode " + info.versionCode
                     + " <= ignored " + ignored + ", skip reminder");
             return;
         }
         KeydroidxUpdatePrefs.setPendingUpdate(app, info);
-        KeydroidxLog.i(TAG, "update pending reminder saved: v" + info.version);
+        KeydroidxLog.i(TAG, "update pending reminder saved: versionCode=" + info.versionCode);
     }
 
     // ───────────────────────── 第二步：进入应用后弹窗 ─────────────────────────
@@ -154,7 +153,7 @@ public final class KeydroidxAutoUpdateChecker {
      * 避免与启动期的权限引导等弹窗抢焦点。</p>
      *
      * @param activity 宿主主界面（弹窗需要窗口 token）
-     * @param config   检查配置（用于解析宿主当前版本号；传 null 时从 PackageInfo 读取）
+     * @param config   检查配置（用于解析宿主当前 Version Code；传 null 时从 PackageInfo 读取）
      * @return 是否弹出了弹窗
      */
     public static boolean showPendingUpdateDialog(Activity activity,
@@ -164,16 +163,16 @@ public final class KeydroidxAutoUpdateChecker {
         }
         Context app = activity.getApplicationContext();
         KeydroidxUpdateInfo info = KeydroidxUpdatePrefs.getPendingUpdate(app);
-        if (info == null || info.version == null || info.version.isEmpty()) {
+        if (info == null || info.versionCode <= 0) {
             return false;
         }
-        String current = config != null
-                ? config.resolveCurrentVersion(activity)
-                : new KeydroidxUpdateConfig("a/b").resolveCurrentVersion(activity);
-        if (KeydroidxUpdateChecker.compareVersion(info.version, current) <= 0) {
-            // 宿主已升级到该版本或更高：缓存过期，清掉即可
+        long current = config != null
+                ? config.resolveCurrentVersionCode(activity)
+                : KeydroidxUpdateConfig.readCurrentVersionCode(activity);
+        if (info.versionCode <= current) {
+            // 宿主已升级到该 Version Code 或更高：缓存过期，清掉即可
             KeydroidxUpdatePrefs.clearPendingUpdate(app);
-            KeydroidxLog.d(TAG, "pending update v" + info.version
+            KeydroidxLog.d(TAG, "pending update versionCode=" + info.versionCode
                     + " stale (current " + current + "), cleared");
             return false;
         }
@@ -184,8 +183,8 @@ public final class KeydroidxAutoUpdateChecker {
         }
 
         StringBuilder msg = new StringBuilder();
-        msg.append("当前版本：v").append(current)
-                .append("\n最新版本：v").append(info.version);
+        msg.append("当前版本号：").append(current)
+                .append("\n最新版本号：").append(info.versionCode);
         String changelog = sanitizeChangelog(info.changelog);
         if (changelog != null) {
             msg.append("\n\n更新内容：\n").append(changelog);
@@ -193,27 +192,27 @@ public final class KeydroidxAutoUpdateChecker {
 
         String downloadUrl = info.resolveDownloadUrl();
         KeydroidxUpdateReminderDialog dialog = new KeydroidxUpdateReminderDialog(
-                activity, "发现新版本 v" + info.version, msg.toString())
-                // LSK / CENTER：前往下载（浏览器打开直链或 Release 页）
+                activity, "发现新版本 v" + info.versionCode, msg.toString())
+                // LSK / CENTER：前往下载（浏览器打开下载地址）
                 .setPositiveButton("更新", () -> {
                     KeydroidxUpdatePrefs.clearPendingUpdate(app);
                     openDownloadUrl(activity, downloadUrl, config);
                 })
-                // RSK：忽略该版本，直到出现更新的版本才恢复提醒
+                // RSK：忽略该版本，直到出现更大的 Version Code 才恢复提醒
                 .setNegativeButton("忽略此版本", () -> {
-                    KeydroidxUpdatePrefs.setIgnoredVersion(app, info.version);
+                    KeydroidxUpdatePrefs.setIgnoredVersionCode(app, info.versionCode);
                     KeydroidxUpdatePrefs.clearPendingUpdate(app);
-                    KeydroidxLog.i(TAG, "version ignored via dialog: " + info.version);
+                    KeydroidxLog.i(TAG, "version ignored via dialog: " + info.versionCode);
                 });
         dialog.show();
         // 弹出即记当天：无论用户选更新/忽略还是 BACK 关闭，今天都不再弹
         KeydroidxUpdatePrefs.markRemindedToday(app);
-        KeydroidxLog.i(TAG, "update dialog shown: v" + info.version);
+        KeydroidxLog.i(TAG, "update dialog shown: versionCode=" + info.versionCode);
         return true;
     }
 
     /**
-     * 清洗 GitHub Release 更新说明用于弹窗展示：
+     * 清洗更新说明用于弹窗展示：
      * 去 markdown 标题井号/加粗星号、去空行，超行数或超长截断加省略号，
      * 保证小屏 + 大字号下确认弹窗的底部软键栏不被挤出屏幕。
      */
@@ -269,7 +268,7 @@ public final class KeydroidxAutoUpdateChecker {
     private static void openDownloadUrl(Context context, String url,
                                         @Nullable KeydroidxUpdateConfig config) {
         if (url == null || url.trim().isEmpty()) {
-            // 没有直链也没有 Release 页：兜底到备用网盘，带密码时先提示提取码再跳转
+            // 没有直链也没有网页地址：兜底到备用网盘，带密码时先提示提取码再跳转
             String fallback = config != null
                     ? config.getFallbackUrl() : KeydroidxUpdateConfig.DEFAULT_FALLBACK_URL;
             String password = config != null

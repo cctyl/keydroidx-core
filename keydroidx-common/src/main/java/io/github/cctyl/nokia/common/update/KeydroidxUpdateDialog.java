@@ -19,15 +19,15 @@ import io.github.cctyl.nokia.common.ui.dialog.KeydroidxConfirmDialog;
  *
  * <pre>{@code
  * KeydroidxUpdateDialog.checkAndShow(this,
- *         new KeydroidxUpdateConfig("https://github.com/cctyl/keydroidx-launcher"));
+ *         new KeydroidxUpdateConfig(baseUrl, "myapp", tokenSecret));
  * }</pre>
  *
  * <p>弹窗行为：</p>
  * <ul>
- *   <li>发现新版本：展示版本号与更新说明，左软键「更新」用系统浏览器打开
- *       APK 直链（无 APK 资产时打开 Release 页）；</li>
+ *   <li>发现新版本：展示当前/最新 Version Code 与更新说明，左软键「更新」用系统浏览器打开
+ *       {@code update_url}（缺省回退备用网盘）；</li>
  *   <li>已是最新：简单提示；</li>
- *   <li>检查失败（GitHub 网络不畅）：提示用户，左软键「网盘下载」先弹出提取码提示，
+ *   <li>检查失败（网络异常/服务端未配置 Version Code）：提示用户，左软键「网盘下载」先弹出提取码提示，
  *       用户确认后再跳转 {@link KeydroidxUpdateConfig#getFallbackUrl()}
  *       （默认蓝奏云，提取码见 {@link KeydroidxUpdateConfig#getFallbackPassword()}）。</li>
  * </ul>
@@ -100,7 +100,7 @@ public final class KeydroidxUpdateDialog {
                                    String fallbackUrl, String fallbackPassword) {
         switch (result.status) {
             case UPDATE_AVAILABLE:
-                showUpdateAvailable(context, result);
+                showUpdateAvailable(context, result, fallbackUrl);
                 break;
             case UP_TO_DATE:
                 showUpToDate(context, result);
@@ -112,25 +112,28 @@ public final class KeydroidxUpdateDialog {
         }
     }
 
-    private static void showUpdateAvailable(Context context, KeydroidxUpdateResult result) {
+    private static void showUpdateAvailable(Context context, KeydroidxUpdateResult result,
+                                            String fallbackUrl) {
         KeydroidxUpdateInfo info = result.info;
         StringBuilder msg = new StringBuilder();
-        msg.append("当前版本：v").append(result.currentVersion)
-                .append("\n最新版本：v").append(info.version);
+        msg.append("当前版本号：").append(result.currentVersionCode)
+                .append("\n最新版本号：").append(info.versionCode);
         if (info.changelog != null) {
             msg.append("\n\n更新内容：\n").append(truncate(info.changelog, MAX_CHANGELOG));
         }
+        final String downloadUrl = info.resolveDownloadUrl() != null
+                ? info.resolveDownloadUrl() : fallbackUrl;
 
         // 紧凑版提醒弹窗（内容区可滚动），与自动检查的提醒保持一致的视觉与按键语义
         new KeydroidxUpdateReminderDialog(context, "发现新版本", msg.toString())
-                .setPositiveButton("更新", () -> openUrl(context, info.resolveDownloadUrl()))
+                .setPositiveButton("更新", () -> openUrl(context, downloadUrl))
                 .setNegativeButton("取消", null)
                 .show();
     }
 
     private static void showUpToDate(Context context, KeydroidxUpdateResult result) {
         new KeydroidxConfirmDialog(context, "已是最新版本",
-                "当前已是最新版本 v" + result.currentVersion)
+                "当前已是最新版本（版本号 " + result.currentVersionCode + "）")
                 .setPositiveButton("确认", null)
                 .setNegativeButton("关闭", null)
                 .show();
@@ -142,7 +145,7 @@ public final class KeydroidxUpdateDialog {
         String label = KeydroidxUpdateConfig.DEFAULT_FALLBACK_URL.equals(fallbackUrl)
                 ? KeydroidxUpdateConfig.DEFAULT_FALLBACK_LABEL : "网盘";
         new KeydroidxConfirmDialog(context, "检查更新失败",
-                "无法连接 GitHub 获取版本信息。\n可前往" + label + "手动下载最新版本。")
+                "无法连接更新服务获取版本信息。\n可前往" + label + "手动下载最新版本。")
                 .setPositiveButton("网盘下载", () -> openFallback(context, fallbackUrl, password))
                 .setNegativeButton("取消", null)
                 .show();

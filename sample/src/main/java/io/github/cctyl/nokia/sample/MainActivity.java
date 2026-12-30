@@ -1,6 +1,7 @@
 package io.github.cctyl.nokia.sample;
 
 import android.content.Context;
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
@@ -10,6 +11,7 @@ import android.widget.Toast;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 
+import io.github.cctyl.nokia.common.config.KeydroidxAppConfigClient;
 import io.github.cctyl.nokia.common.feedback.KeydroidxFeedback;
 import io.github.cctyl.nokia.common.feedback.KeydroidxFeedbackConfig;
 import io.github.cctyl.nokia.common.feedback.KeydroidxInstall;
@@ -18,6 +20,9 @@ import io.github.cctyl.nokia.common.update.KeydroidxUpdateConfig;
 import io.github.cctyl.nokia.common.update.KeydroidxUpdateDialog;
 import io.github.cctyl.nokia.common.update.KeydroidxUpdateResult;
 import io.github.cctyl.nokia.common.update.KeydroidxUpdateChecker;
+
+import java.util.HashMap;
+import java.util.Map;
 import io.github.cctyl.nokia.shizuku.MiniShizuku;
 
 /**
@@ -26,8 +31,6 @@ import io.github.cctyl.nokia.shizuku.MiniShizuku;
 public class MainActivity extends AppCompatActivity {
 
     private static final String TAG = "SampleActivity";
-    /** 测试用：被检查更新的 GitHub 仓库 */
-    private static final String TEST_REPO_URL = "https://github.com/cctyl/keydroidx-launcher";
 
     private Button btnTestShizuku;
     private TextView tvShizukuResult;
@@ -39,6 +42,7 @@ public class MainActivity extends AppCompatActivity {
     private Button btnCheckUpdateDialog;
     private Button btnCheckUpdateApi;
     private TextView tvUpdateResult;
+    private TextView tvConfigResult;
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -55,13 +59,37 @@ public class MainActivity extends AppCompatActivity {
         btnCheckUpdateDialog = findViewById(R.id.btnCheckUpdateDialog);
         btnCheckUpdateApi = findViewById(R.id.btnCheckUpdateApi);
         tvUpdateResult = findViewById(R.id.tvUpdateResult);
+        tvConfigResult = findViewById(R.id.tvConfigResult);
+
+        // 反馈页测试入口
+        findViewById(R.id.btnFeedback).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this,
+                        io.github.cctyl.nokia.keycore.ui.KeydroidxFeedbackActivity.class));
+            }
+        });
+
+        // 记录一条 error，生成待上传标记；下次启动由 CrashReporter 自动上报
+        findViewById(R.id.btnAutoReport).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                KeydroidxLog.e(TAG, "自动上报测试错误", new RuntimeException("sample auto report test"));
+                Toast.makeText(MainActivity.this, "已记录错误，重启应用后将自动上报", Toast.LENGTH_SHORT).show();
+            }
+        });
 
         // 检查更新测试（复古弹窗一站式：检查 -> 弹窗 -> 跳转）
         btnCheckUpdateDialog.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                KeydroidxUpdateConfig config = buildUpdateConfig();
+                if (config == null) {
+                    tvUpdateResult.setText("反馈服务未配置，无法检查更新");
+                    return;
+                }
                 tvUpdateResult.setText("检查更新中（弹窗模式），详见 logcat（tag: KeydroidxUpdateChecker）...");
-                KeydroidxUpdateDialog.checkAndShow(MainActivity.this, buildUpdateConfig());
+                KeydroidxUpdateDialog.checkAndShow(MainActivity.this, config);
             }
         });
 
@@ -69,12 +97,49 @@ public class MainActivity extends AppCompatActivity {
         btnCheckUpdateApi.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                KeydroidxUpdateConfig config = buildUpdateConfig();
+                if (config == null) {
+                    tvUpdateResult.setText("反馈服务未配置，无法检查更新");
+                    return;
+                }
                 tvUpdateResult.setText("检查更新中（回调模式）...");
-                KeydroidxUpdateChecker.check(MainActivity.this, buildUpdateConfig(),
+                KeydroidxUpdateChecker.check(MainActivity.this, config,
                         new KeydroidxUpdateChecker.Callback() {
                             @Override
                             public void onResult(KeydroidxUpdateResult result) {
                                 tvUpdateResult.setText(result.toString());
+                            }
+                        });
+            }
+        });
+
+        // 变量读取测试：断网或失败时自动回退到本地默认值，不抛异常
+        findViewById(R.id.btnFetchConfig).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                KeydroidxFeedbackConfig cfg = KeydroidxFeedback.getConfig();
+                if (cfg == null || !cfg.isValid()) {
+                    tvConfigResult.setText("反馈服务未配置");
+                    return;
+                }
+                final Map<String, String> defaults = new HashMap<>();
+                defaults.put("feature_tip", "默认提示（本地兜底）");
+                defaults.put("update_channel", "stable");
+                tvConfigResult.setText("正在读取 /config（带本地默认值）...");
+                KeydroidxAppConfigClient.fetchWithDefaults(defaults,
+                        new KeydroidxAppConfigClient.Callback() {
+                            @Override
+                            public void onResult(KeydroidxAppConfigClient.AppConfig config,
+                                                 String error) {
+                                String tip = config.variable("feature_tip", "默认提示（本地兜底）");
+                                String channel = config.variable("update_channel", "stable");
+                                tvConfigResult.setText("versionCode=" + config.versionCode
+                                        + "\nvariables=" + config.variables.keySet()
+                                        + "\nfeature_tip=" + tip
+                                        + "\nupdate_channel=" + channel
+                                        + (error != null
+                                                ? "\n（请求失败，已使用本地默认值：" + error + "）"
+                                                : ""));
                             }
                         });
             }
@@ -195,9 +260,13 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    /** 构建检查更新配置（仓库地址由调用者传入，此处用测试仓库） */
+    /** 构建检查更新配置：Version Code 与变量由接入的平台后端 /config 下发 */
     private static KeydroidxUpdateConfig buildUpdateConfig() {
-        return new KeydroidxUpdateConfig(TEST_REPO_URL);
+        KeydroidxFeedbackConfig cfg = KeydroidxFeedback.getConfig();
+        if (cfg != null && cfg.isValid()) {
+            return new KeydroidxUpdateConfig(cfg.baseUrl, cfg.appName, cfg.tokenSecret);
+        }
+        return null;
     }
 
     /** 清除安装上报的本地幂等记录，使下次 reportOnce 强制重新上报 */

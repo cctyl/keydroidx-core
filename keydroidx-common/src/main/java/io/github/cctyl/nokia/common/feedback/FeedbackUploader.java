@@ -11,22 +11,20 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.security.SecureRandom;
 import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 
 import io.github.cctyl.nokia.common.log.KeydroidxLog;
 
 /**
  * HTTP 日志上传与意见反馈客户端实现（Android 侧，除 {@code org.json} 外无第三方依赖）。
  *
- * <p>注意：{@link #buildMetaJson} 会读取 {@code android.os.Build.VERSION.RELEASE} 作为
- * os_version，故本类依赖 Android 运行时，不能直接搬到纯 JVM 环境复用。</p>
+ * <p>注意：{@link #submit} 会读取 {@code android.os.Build.VERSION.RELEASE} 作为
+ * system_version，故本类依赖 Android 运行时，不能直接搬到纯 JVM 环境复用。</p>
  *
- * <p>请求签名、请求头与报文格式全部在本类内部完成，不对外暴露。</p>
+ * <p>后端不做请求签名鉴权，鉴权由前置网关负责：每次请求由 {@link TokenProvider}
+ * 生成动态 {@code Token} 请求头。请求头与报文格式全部在本类内部完成，不对外暴露。</p>
  */
 public final class FeedbackUploader {
 
@@ -44,26 +42,30 @@ public final class FeedbackUploader {
     /**
      * 收集日志并提交反馈（全量参数）。
      *
-     * @param url          服务上传地址（如 "https://your.server.com/upload"）
-     * @param secretKeyHex 通信密钥十六进制字符串
-     * @param appName      应用名称
-     * @param appVersion   应用版本号
-     * @param contact      联系方式（必填）
-     * @param comment      问题描述（可选）
-     * @param logDir       日志目录（为 null 或不存在则不附带日志）
-     * @param extras       动态额外参数（设备信息等）
+     * @param url         服务上传地址（如 "https://your.server.com/upload"）
+     * @param tokenSecret 网关动态 Token 密钥
+     * @param appName     应用标识
+     * @param appVersion  应用版本号
+     * @param deviceId    设备标识（ANDROID_ID）
+     * @param contact     联系方式（必填）
+     * @param comment     问题描述（可选）
+     * @param logDir      日志目录（为 null 或不存在则不附带日志）
+     * @param extras      动态额外参数（设备信息等）
      * @return true 表示服务端确认成功（HTTP 200）
      */
-    public static boolean submit(String url, String secretKeyHex,
-                                 String appName, String appVersion,
+    public static boolean submit(String url, String tokenSecret,
+                                 String appName, String appVersion, String deviceId,
                                  String contact, String comment,
                                  File logDir, Map<String, Object> extras) {
         try {
             byte[] zip = (logDir != null && logDir.isDirectory())
                     ? zipLogs(logDir).zipBytes
                     : new byte[0];
-            String metaJson = buildMetaJson(appName, appVersion, contact, comment, extras);
-            return send(url, hexToBytes(secretKeyHex), metaJson, zip);
+            String metaJson = buildMetaJson(
+                    appName, appVersion, deviceId,
+                    "android", currentSystemVersion(),
+                    contact, comment, extras);
+            return send(url, tokenSecret, metaJson, zip);
         } catch (Throwable t) {
             KeydroidxLog.w(TAG, "submit error: " + t.getClass().getSimpleName() + ": " + t.getMessage());
             return false;
@@ -73,9 +75,9 @@ public final class FeedbackUploader {
     /**
      * 已有 meta JSON 与 zip 字节数组时的底层提交。
      */
-    public static boolean submit(String url, String secretKeyHex, String metaJson, byte[] zip) {
+    public static boolean submit(String url, String tokenSecret, String metaJson, byte[] zip) {
         try {
-            return send(url, hexToBytes(secretKeyHex), metaJson, zip != null ? zip : new byte[0]);
+            return send(url, tokenSecret, metaJson, zip != null ? zip : new byte[0]);
         } catch (Throwable t) {
             KeydroidxLog.w(TAG, "submit error: " + t.getClass().getSimpleName() + ": " + t.getMessage());
             return false;
@@ -84,15 +86,9 @@ public final class FeedbackUploader {
 
     // ---------- HTTP 上传 ----------
 
-    private static boolean send(String urlStr, byte[] secretKey, String metaJson, byte[] zip) {
+    private static boolean send(String urlStr, String tokenSecret, String metaJson, byte[] zip) {
         HttpURLConnection conn = null;
         try {
-            long timestamp = System.currentTimeMillis();
-            byte[] nonceBytes = new byte[16];
-            new SecureRandom().nextBytes(nonceBytes);
-            String nonce = bytesToHex(nonceBytes);
-            String accessKey = computeAccessKey(secretKey, timestamp, nonce);
-
             URL url = new URL(urlStr);
             conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("POST");
@@ -102,9 +98,7 @@ public final class FeedbackUploader {
             conn.setUseCaches(false);
             conn.setRequestProperty("Connection", "close");
             conn.setRequestProperty("Content-Type", "application/octet-stream");
-            conn.setRequestProperty("X-Timestamp", String.valueOf(timestamp));
-            conn.setRequestProperty("X-Nonce", nonce);
-            conn.setRequestProperty("X-AccessKey", accessKey);
+            conn.setRequestProperty("Token", TokenProvider.createToken(tokenSecret));
             // meta 采用 URL 编码避免非 ASCII / 特殊字符破坏 HTTP Header
             conn.setRequestProperty("X-Meta", URLEncoder.encode(metaJson, "UTF-8"));
             conn.setFixedLengthStreamingMode(zip.length);
@@ -121,8 +115,8 @@ public final class FeedbackUploader {
                 KeydroidxLog.w(TAG, "server response code: " + code);
             }
             return code == 200;
-        } catch (IOException e) {
-            KeydroidxLog.w(TAG, "send failed: " + e.getClass().getSimpleName() + ": " + e.getMessage());
+        } catch (Throwable t) {
+            KeydroidxLog.w(TAG, "send failed: " + t.getClass().getSimpleName() + ": " + t.getMessage());
             return false;
         } finally {
             if (conn != null) {
@@ -134,32 +128,24 @@ public final class FeedbackUploader {
         }
     }
 
-    static String computeAccessKey(byte[] secretKey, long timestamp, String nonce) {
-        try {
-            Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(secretKey, "HmacSHA256"));
-            byte[] msg = (timestamp + ":" + nonce).getBytes(StandardCharsets.UTF_8);
-            byte[] sign = mac.doFinal(msg);
-            return bytesToHex(sign);
-        } catch (Exception e) {
-            throw new RuntimeException("Compute AccessKey failed", e);
-        }
-    }
-
     // ---------- meta JSON 组装 ----------
 
     /**
-     * 组装 meta JSON 字符串。
+     * 组装 X-Meta JSON 字符串。
      *
      * @param extras 动态字段区（设备信息等），值支持 Number/Boolean/String
      */
-    public static String buildMetaJson(String app, String appVersion, String contact,
-                                       String comment, Map<String, Object> extras)
+    public static String buildMetaJson(String app, String appVersion, String deviceId,
+                                       String systemName, String systemVersion,
+                                       String contact, String comment,
+                                       Map<String, Object> extras)
             throws org.json.JSONException {
         JSONObject json = new JSONObject();
         json.put("app", truncate(app, 32));
         json.put("app_version", truncate(appVersion, 32));
-        json.put("os_version", truncate(android.os.Build.VERSION.RELEASE, 32));
+        json.put("device_id", truncate(deviceId, 128));
+        json.put("system_name", truncate(systemName, 32));
+        json.put("system_version", truncate(systemVersion, 64));
         json.put("contact", truncate(contact, 100));
         if (comment != null && comment.trim().length() > 0) {
             // 服务端 comment 硬限 500 UTF-8 字节，按字节裁剪防止中文等 3 字节字符超限被拒
@@ -178,6 +164,14 @@ public final class FeedbackUploader {
             json.put("extras", ex);
         }
         return json.toString();
+    }
+
+    private static String currentSystemVersion() {
+        String release = android.os.Build.VERSION.RELEASE;
+        if (release == null || release.trim().isEmpty()) {
+            return "unknown";
+        }
+        return truncate(release.trim(), 64);
     }
 
     // ---------- 日志打包 ----------
@@ -369,21 +363,5 @@ public final class FeedbackUploader {
             sb.append(String.format("%02x", b & 0xFF));
         }
         return sb.toString();
-    }
-
-    static byte[] hexToBytes(String hex) {
-        if (hex == null || hex.length() % 2 != 0) {
-            throw new IllegalArgumentException("Secret key hex invalid");
-        }
-        byte[] out = new byte[hex.length() / 2];
-        for (int i = 0; i < out.length; i++) {
-            int hi = Character.digit(hex.charAt(i * 2), 16);
-            int lo = Character.digit(hex.charAt(i * 2 + 1), 16);
-            if (hi < 0 || lo < 0) {
-                throw new IllegalArgumentException("Secret key hex invalid");
-            }
-            out[i] = (byte) ((hi << 4) + lo);
-        }
-        return out;
     }
 }

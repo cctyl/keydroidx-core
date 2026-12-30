@@ -119,6 +119,29 @@
                 android:textColor="#222222"
                 android:textSize="11sp" />
 
+            <!-- 反馈 / 自动上报测试区 -->
+            <Button
+                android:id="@+id/btnFeedback"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="16dp"
+                android:background="#00695C"
+                android:text="意见反馈（手动上报测试）"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnAutoReport"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="8dp"
+                android:background="#6A1B9A"
+                android:text="记录错误（下次启动自动上报）"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
             <!-- 分隔 -->
             <View
                 android:layout_width="match_parent"
@@ -157,6 +180,28 @@
                 android:background="#E0E0E0"
                 android:padding="8dp"
                 android:text="检查更新结果将显示于此。"
+                android:textColor="#222222"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnFetchConfig"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="8dp"
+                android:background="#00695C"
+                android:text="读取变量（带本地默认值）"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvConfigResult"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="#E0E0E0"
+                android:padding="8dp"
+                android:text="断网/超时也会回退到本地默认值。"
                 android:textColor="#222222"
                 android:textSize="11sp" />
 

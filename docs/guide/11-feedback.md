@@ -1,17 +1,18 @@
 # 11 · 反馈上报与日志
 
-> 一站式用户反馈能力：内置诺基亚风格反馈页 + 日志打包 + 签名 HTTP 上传。
-> 宿主 APP 五分钟接入，密钥不入库、不进 SDK。
+> 一站式用户反馈能力：内置诺基亚风格反馈页 + 日志打包 + 经网关动态 Token 鉴权的 HTTP 上传。
+> 宿主 APP 五分钟接入，网关密钥放本地配置，不入库、不进 SDK。
 
 ## 核心类
 
 | 类 | 职责 |
 |---|---|
-| `KeydroidxFeedbackConfig` | 全局配置（上传 URL / 通信密钥 / 应用名 / 版本 / 日志目录） |
+| `KeydroidxFeedbackConfig` | 全局配置（服务根地址 / 网关动态 Token 密钥 / 应用名 / 版本 / 日志目录） |
 | `KeydroidxFeedback` | 门面：`init()` 注册配置、`submit()` 上传 |
 | `KeydroidxFeedbackActivity` | SDK 内置复古反馈页，开箱即用 |
 | `KeydroidxTextInputFragment` | 全屏文本编辑页（反馈页的联系方式/问题描述编辑器，宿主也可复用） |
-| `FeedbackUploader` | 协议实现：设备信息组装、日志 zip 打包、HTTP POST 上传（请求签名在 SDK 内部完成） |
+| `FeedbackUploader` | 协议实现：身份字段与设备信息组装、日志 zip 打包、调用 `TokenProvider` 生成网关动态 Token、HTTP POST 上传 |
+| `TokenProvider`（不入库） | 网关动态 Token 生成实现；仓库仅提供 `TokenProvider.java.example` 模板 |
 | `DeviceInfoCollector` | 设备信息采集（extras 默认值） |
 | `KeydroidxCrashReporter` | 崩溃/错误日志自动上报：落「待上传」标记 → 下次启动自动上传 → 成功后重置标记 |
 | `KeydroidxLog` | SDK 内置零依赖文件日志器（对齐桌面架构，支持按天轮转、级别控制与崩溃同步落盘） |
@@ -20,22 +21,42 @@
 
 ---
 
-## 一、快速接入（三步）
+## 一、快速接入（四步）
 
 ### ① 密钥与服务地址放 `local.properties`（该文件不进 Git）
 
 ```properties
-FEEDBACK_URL=https://your.server.com
-FEEDBACK_SECRET_KEY=<feedback_secret.key 文件里的 hex 字符串>
+FEEDBACK_URL=https://your.server.com/api/prefix
+FEEDBACK_TOKEN_SECRET=<网关服务配置里的动态 Token 密钥>
 ```
 
-> 只配一个服务端根地址 `FEEDBACK_URL`（不带任何接口路径）。SDK 内部会自动拼接
+> 只配一个服务端根地址 `FEEDBACK_URL`（可带网关前缀，不带任何接口路径）。SDK 内部会自动拼接
 > 反馈上传路径 `/upload` 与安装统计路径 `/install`，无需也不允许单独配置。
 >
-> ⚠️ 通信密钥属于生态方分发物。任何情况下不要把它提交进 Git（含历史 commit）、
-> 不要写死在源码或示例里。CI 打包时存为 secret 环境变量注入，方式相同。
+> 后端本身不做请求签名；鉴权由前置网关负责。SDK 每次请求会自动生成动态 `Token` 头，
+> 宿主无需参与，具体生成方式不对外公开。
+> `FEEDBACK_URL` 与 `FEEDBACK_TOKEN_SECRET` 都会随部署环境变化，统一放在 `local.properties`
+> （该文件不进 Git），换环境只改这里，不要写死在源码或示例里。
+>
+> 同一份 `baseUrl` / `appName` / `tokenSecret` 也用于读取下发配置（Version Code 与变量，
+> 见 [18 · 应用配置读取](./18-app-config.md)）和检查更新（[14 · 检查更新](./14-update-check.md)）。
 
-### ② 宿主 `build.gradle` 注入 BuildConfig（纯 SDK 零三方依赖）
+### ② 准备 `TokenProvider.java`（该文件不入 Git）
+
+Token 生成实现不纳入版本控制，仓库只提供空模板 `TokenProvider.java.example`
+（位于 `keydroidx-common/src/main/java/io/github/cctyl/nokia/common/feedback/`）。
+克隆项目后先复制模板并改名为 `TokenProvider.java`，包名与类名保持不变：
+
+```bash
+cp keydroidx-common/src/main/java/io/github/cctyl/nokia/common/feedback/TokenProvider.java.example \
+   keydroidx-common/src/main/java/io/github/cctyl/nokia/common/feedback/TokenProvider.java
+```
+
+模板实现返回空字符串，项目可正常编译运行；需要对接网关时在该文件内填入自己的 Token
+生成实现（第三方仓库没有对应网关时保持空实现即可）。真实的 `TokenProvider.java`
+已被 `.gitignore` 忽略，不要提交到公开仓库。
+
+### ③ 宿主 `build.gradle` 注入 BuildConfig（纯 SDK 零三方依赖）
 
 ```groovy
 def localProps = new Properties()
@@ -46,8 +67,8 @@ android {
     defaultConfig {
         buildConfigField "String", "FEEDBACK_URL",
             "\"${localProps.getProperty('FEEDBACK_URL', 'http://127.0.0.1')}\""
-        buildConfigField "String", "FEEDBACK_SECRET_KEY",
-            "\"${localProps.getProperty('FEEDBACK_SECRET_KEY', '')}\""
+        buildConfigField "String", "FEEDBACK_TOKEN_SECRET",
+            "\"${localProps.getProperty('FEEDBACK_TOKEN_SECRET', '')}\""
     }
     buildFeatures { buildConfig true }
 }
@@ -58,9 +79,9 @@ dependencies {
 }
 ```
 
-> 💡 **无 Key 友好性**：若本地未配置密钥，`FEEDBACK_SECRET_KEY` 默认赋空字符串 `""`，**项目编译与核心功能 100% 正常**。仅在提交反馈时提示「反馈功能未配置」，不会崩溃。
+> 💡 **无 Key 友好性**：若本地未配置网关密钥，`FEEDBACK_TOKEN_SECRET` 默认赋空字符串 `""`，**项目编译与核心功能 100% 正常**。仅在提交反馈时提示「反馈功能未配置」，不会崩溃。
 
-### ③ 初始化 + 入口跳转
+### ④ 初始化 + 入口跳转
 
 在 `Application.onCreate` 或入口 Activity 中初始化（一次即可）：
 
@@ -79,7 +100,7 @@ class MyApplication : Application() {
         KeydroidxFeedback.init(
             KeydroidxFeedbackConfig(
                 BuildConfig.FEEDBACK_URL,
-                BuildConfig.FEEDBACK_SECRET_KEY,
+                BuildConfig.FEEDBACK_TOKEN_SECRET,
                 "myapp", // 应用标识（需与服务端登记的名称一致）
                 BuildConfig.VERSION_NAME,
                 null
@@ -104,7 +125,7 @@ public class MyApplication extends Application {
         // 2. 初始化反馈能力
         KeydroidxFeedback.init(new KeydroidxFeedbackConfig(
                 BuildConfig.FEEDBACK_URL,
-                BuildConfig.FEEDBACK_SECRET_KEY,
+                BuildConfig.FEEDBACK_TOKEN_SECRET,
                 "myapp",
                 BuildConfig.VERSION_NAME,
                 null)); // null 自动对齐 Android/data/<包名>/files/log
@@ -414,7 +435,8 @@ KeydroidxCrashReporter.clearPending(context);                 // 清除标记（
 | screen_px / screen_density | `DisplayMetrics` |
 | battery_pct / charging | `ACTION_BATTERY_CHANGED` 粘性广播 |
 | locale / uptime_days | `Locale` / `SystemClock` |
-| android_id | `Settings.Secure.ANDROID_ID` |
+| device_id / system_name / system_version | 协议必填身份字段：ANDROID_ID / `android` / `Build.VERSION.RELEASE`，SDK 自动写入 `X-Meta` |
+| android_id | `Settings.Secure.ANDROID_ID`（仍保留在 extras 中） |
 | app_package / app_version_name / app_version_code | `PackageManager` |
 
 全部来自系统公开 API，不含 IMEI、MAC 地址、位置等隐私敏感数据。
@@ -428,8 +450,10 @@ String 自动截断 200 字符，序列化后 extras 总量 ≤4096 字节）。
 
 - **请求方式**：`POST`，地址即 `KeydroidxFeedbackConfig.resolveUploadUrl()`（`baseUrl + /upload`）；
 - **请求体**：zip 压缩后的字节流（无日志附件时长度为 0）；
-- **请求签名**：由 `FeedbackUploader` 内部完成，宿主无需参与，**协议细节不对外公开**；
+- **请求鉴权**：SDK 用配置里的网关密钥自动生成动态 `Token` 头，宿主无需参与；后端不再校验签名；
 - **失败判定**：非 200 一律视为失败，静默处理；
+- **断网/超时/服务端异常/配置无效**：`submit()` 的所有异常都被捕获，只通过回调返回 `false` 并写日志
+  （tag `KeydroidxFeedback` / `FeedbackUploader`），**绝不抛出异常或崩溃**，后台线程执行、不阻塞主线程；
 - **禁止进程内自动重试**：重试只会加剧失败，SDK 不做进程内自动重试，UI 提示用户手动再试即可
   （唯一的例外是 `KeydroidxCrashReporter` 的「下次启动重试一次」，且带间隔/每日配额节流）；
 - 客户端诊断日志 tag 为 `FeedbackUploader` / `KeydroidxFeedback` / `KeydroidxCrashReporter`。

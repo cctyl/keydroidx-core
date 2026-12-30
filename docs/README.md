@@ -12,6 +12,7 @@
 - **换肤 / 字体缩放 / 加图标** → [09 主题·字体·图标](./guide/09-theme-font-icons.md)
 - **设备没装桌面，需要本机配键** → [10 配键向导](./guide/10-key-wizard.md)
 - **需要以 shell 身份执行系统命令** → [17 mini_shizuku 调用](./guide/17-mini-shizuku.md)
+- **读取平台下发的版本码与业务变量** → [18 应用配置读取](./guide/18-app-config.md) → [14 检查更新](./guide/14-update-check.md)
 - **了解生态为什么长这样** → [architecture/](./architecture/)
 
 ---
@@ -31,13 +32,14 @@
 | 08 | [文本输入](./guide/08-text-input.md) | 全屏文本编辑页（Fragment / Activity 双形态） | `KeydroidxTextInputFragment` `KeydroidxTextInputActivity` |
 | 09 | [主题 · 字体 · 图标](./guide/09-theme-font-icons.md) | 主题定义、点阵字体管理、MaterialIcons 矢量图标、尺寸工具 | `KeydroidxTheme` `KeydroidxFontManager` `KeydroidxIcons` `KeydroidxDimens` |
 | 10 | [配键向导](./guide/10-key-wizard.md) | 独立运行的九键录入向导 Activity | `KeydroidxKeyWizardActivity` |
-| 11 | [反馈上报与日志](./guide/11-feedback.md) | 内置反馈页、日志打包、签名上传、统一日志器 | `KeydroidxFeedback` `KeydroidxLog` `FeedbackUploader` |
+| 11 | [反馈上报与日志](./guide/11-feedback.md) | 内置反馈页、日志打包、网关动态 Token 上传、统一日志器 | `KeydroidxFeedback` `KeydroidxLog` `FeedbackUploader` |
 | 12 | [安装统计上报](./guide/12-install-stats.md) | 首装/升级各报一次、客户端幂等、与反馈共用配置 | `KeydroidxInstall` `InstallUploader` |
 | 13 | [权限管理](./guide/13-permissions.md) | 统一权限门面，XXPermissions 多 ROM 适配，复古弹窗 | `KeydroidxPermissionManager` |
-| 14 | [检查更新](./guide/14-update-check.md) | GitHub Release 版本对比、失败网盘兜底、复古弹窗 | `KeydroidxUpdateChecker` `KeydroidxUpdateDialog` |
+| 14 | [检查更新](./guide/14-update-check.md) | 平台 `/config` Version Code 对比、变量默认值与断网回退、失败网盘兜底、复古弹窗 | `KeydroidxUpdateChecker` `KeydroidxUpdateDialog` |
 | 15 | [关于页与更多应用](./guide/15-about-and-more-apps.md) | 关于页配置与「更多应用」推荐位 | `KeydroidxAboutConfig` `KeydroidxAboutFragment` |
 | 16 | [开箱即用的 Activity](./guide/16-ready-made-activities.md) | 配键向导 / 文本输入 / 关于 / 反馈四个现成页面 | key-core 四个 Activity |
 | 17 | [mini_shizuku 调用](./guide/17-mini-shizuku.md) | 零依赖 IPC 客户端：shell 命令执行、同签名鉴权、包可见性声明 | `MiniShizuku` |
+| 18 | [应用配置读取](./guide/18-app-config.md) | `/config` 一次返回 Version Code 与变量；带默认值读取，断网自动回退默认 | `KeydroidxAppConfigClient` |
 
 ## spec/ — 强制规范
 
@@ -76,6 +78,7 @@
 | 分辨率适配 | 响应式原生 DP，根布局 `match_parent` + `weight`，**禁止**运行时 `setScaleX/Y`，**禁止**根宽写死 240dp。240×320 仍是设计基准，见 [responsive-layout-spec](./spec/responsive-layout-spec.md) |
 | 降级链路 | 正式 Provider → Debug Provider → 本地配置 → 默认键码（HOME 含 `debug` 时前两级顺序反转） |
 | 日志 | 一律 `common.log.KeydroidxLog`，禁止 `android.util.Log`；落盘 `Android/data/<包名>/files/log/yyyyMMdd.log`。**例外**（按场景放行）：mini-shizuku 服务端 / J2ME 移植层（`javax.*`、`org.microemu.*`、`com.*`、`mmpp.*`）/ 门面 `init` 前的早期代码与不 init 的进程（`:midlet`）/ 崩溃链与上报门面自身 / 不依赖 common 的模块 —— 见 [NOKIA_DEVELOPMENT_RULES.md §15.5](./NOKIA_DEVELOPMENT_RULES.md) |
-| 上传鉴权 | 由 SDK 内部完成（协议不公开）；密钥来自宿主 BuildConfig，绝不入库 |
+| 上传鉴权 | 由前置网关负责；SDK 用宿主 `local.properties` 注入的网关密钥自动生成动态 `Token` 头（细节不对外公开），密钥绝不入库 |
+| 应用配置 | `GET /config` 一次返回 `version_code` 与 `variables`；业务变量必须用 `fetchWithDefaults` 或 `variable(name, default)` 带默认值读取，断网回退默认值（见 [18](./guide/18-app-config.md)） |
 | 弹窗按键解析 | `KeydroidxUi.getKeyResolver()` → `KeyResolver`，不直接依赖 `KeydroidxKeyBinding` |
 | 字号 | 6 级 Token：16/13/12/11/9/7 sp；**没有 8sp**；XML 禁止裸写字号 |

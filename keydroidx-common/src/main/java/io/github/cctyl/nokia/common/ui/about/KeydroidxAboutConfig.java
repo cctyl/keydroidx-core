@@ -38,9 +38,8 @@ public class KeydroidxAboutConfig implements Serializable {
     private boolean showMoreApps = true;
     /** 「更多应用」清单。createDefault 默认填充「除自己外」的全部生态应用；宿主可覆盖。 */
     private List<KeydroidXApps.App> moreApps = Collections.emptyList();
-    /** 可选：覆盖检查更新时使用的「当前版本号」。不设则用 PackageInfo.versionName。
-     *  用于宿主在版本号带渠道后缀（如 1.3.1-open）时传入剥干净的逻辑版本号，避免 semver 误判。 */
-    private String updateCurrentVersion;
+    /** 可选：覆盖检查更新时使用的当前 Version Code；不设则自动读 PackageInfo.versionCode。 */
+    private Long updateCurrentVersionCode;
     private final List<LinkItem> extraLinks = new ArrayList<>();
 
     public static class LinkItem implements Serializable {
@@ -151,16 +150,16 @@ public class KeydroidxAboutConfig implements Serializable {
         return this;
     }
 
-    /** 是否在关于页显示「检查更新」卡片（复用 {@link #repoUrl} 作为 GitHub 仓库地址）。 */
+    /** 是否在关于页显示「检查更新」卡片（版本码由平台 /config 下发，需已初始化反馈服务配置）。 */
     public boolean isShowUpdateCheck() { return showUpdateCheck; }
     public KeydroidxAboutConfig setShowUpdateCheck(boolean showUpdateCheck) {
         this.showUpdateCheck = showUpdateCheck;
         return this;
     }
 
-    public String getUpdateCurrentVersion() { return updateCurrentVersion; }
-    public KeydroidxAboutConfig setUpdateCurrentVersion(String updateCurrentVersion) {
-        this.updateCurrentVersion = updateCurrentVersion;
+    public Long getUpdateCurrentVersionCode() { return updateCurrentVersionCode; }
+    public KeydroidxAboutConfig setUpdateCurrentVersionCode(long updateCurrentVersionCode) {
+        this.updateCurrentVersionCode = updateCurrentVersionCode;
         return this;
     }
 

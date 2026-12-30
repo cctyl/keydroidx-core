@@ -3,27 +3,26 @@ package io.github.cctyl.nokia.common.update;
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.os.Build;
 
 import io.github.cctyl.nokia.common.log.KeydroidxLog;
 
 /**
- * 检查更新的配置对象（链式装配，风格对齐 {@code KeydroidxAboutConfig}）。
+ * 检查更新的配置对象（平台版本下发，链式装配）。
  *
- * <p>唯一必填项是 GitHub 仓库地址；其余全部有合理默认值。</p>
+ * <p>版本码与变量由自建服务端 {@code GET <baseUrl>/config?app=<appName>} 下发：
+ * 以整数 Version Code（{@code version_code}）判断是否需要更新，不再解析版本名字符串。
+ * 与反馈/安装统计共用同一份服务根地址与网关动态 Token 密钥。</p>
  *
- * <h3>接入示例</h3>
- * <pre>{@code
- * KeydroidxUpdateConfig config = new KeydroidxUpdateConfig("https://github.com/cctyl/keydroidx-launcher")
- *         .setFallbackUrl(KeydroidxUpdateConfig.DEFAULT_FALLBACK_URL)
- *         .setFallbackPassword(KeydroidxUpdateConfig.DEFAULT_FALLBACK_PASSWORD);
- * }</pre>
+ * <p>可选变量约定：{@code update_url} 作为更新链接（网盘链接或文件下载直链均可），
+ * {@code changelog} / {@code release_notes} / {@code update_log} 作为更新说明。</p>
  */
 public final class KeydroidxUpdateConfig {
 
     private static final String TAG = "KeydroidxUpdateConfig";
 
     /**
-     * 默认备用下载地址（蓝奏云）。GitHub 网络不畅、检查失败时引导用户前往。
+     * 默认备用下载地址（蓝奏云）。平台检查失败时引导用户前往。
      */
     public static final String DEFAULT_FALLBACK_URL =
             "https://wwbbn.lanzouw.com/b01d7bpefi";
@@ -39,122 +38,84 @@ public final class KeydroidxUpdateConfig {
      */
     public static final String DEFAULT_FALLBACK_PASSWORD = "6666";
 
-    /** GitHub API 基地址 */
-    static final String GITHUB_API_BASE = "https://api.github.com/repos/";
-
-    /** 用户填写的原始仓库地址 */
-    private final String repoUrl;
+    /** 服务根地址（可带网关前缀，不含 /config） */
+    private final String baseUrl;
+    /** 应用标识（与反馈/安装统计一致） */
+    private final String appName;
+    /** 网关动态 Token 密钥 */
+    private final String tokenSecret;
     /** 检查失败时的备用下载地址（默认 {@link #DEFAULT_FALLBACK_URL}） */
     private String fallbackUrl = DEFAULT_FALLBACK_URL;
     /** 备用下载地址的提取码（默认 {@link #DEFAULT_FALLBACK_PASSWORD}，空串表示无需密码） */
     private String fallbackPassword = DEFAULT_FALLBACK_PASSWORD;
-    /** 当前版本号；为 null 时自动从宿主 PackageInfo 读取 versionName */
-    private String currentVersion;
-    /** 是否把 pre-release 也纳入检查（默认 false，只看正式 Release） */
-    private boolean includePreRelease = false;
-    /**
-     * APK 资产匹配关键字（对资产文件名做 contains 忽略大小写匹配）。
-     * 为 null 时默认匹配任意 ".apk" 文件。
-     */
-    private String apkAssetKeyword;
+    /** 显式指定的当前 Version Code；为 null 时自动从宿主 PackageInfo 读取 */
+    private Long currentVersionCode;
     /** 连接/读取超时毫秒数 */
     private int timeoutMs = 10_000;
 
-    public KeydroidxUpdateConfig(String repoUrl) {
-        this.repoUrl = repoUrl;
-    }
-
     /**
-     * 解析出 "owner/repo" 片段，用于拼接 GitHub API 地址。
-     *
-     * <p>兼容以下输入：{@code https://github.com/a/b}、{@code github.com/a/b/}、
-     * {@code a/b}、{@code git@github.com:a/b.git}。解析失败返回 null。</p>
+     * @param baseUrl     服务根地址（可带网关前缀，不含 /config）
+     * @param appName     应用标识（与反馈/安装统计一致）
+     * @param tokenSecret 网关动态 Token 密钥
      */
-    public String resolveRepoPath() {
-        if (repoUrl == null) {
-            return null;
-        }
-        String s = repoUrl.trim();
-        if (s.isEmpty()) {
-            return null;
-        }
-        // 去协议头与 git@ 前缀
-        int idx = s.indexOf("github.com");
-        if (idx >= 0) {
-            s = s.substring(idx + "github.com".length());
-        } else if (s.startsWith("git@")) {
-            s = s.substring("git@".length());
-        }
-        // 此时 s 应形如 "/a/b.git" 或 "a/b"；若已经是 "a/b"（无 github.com）也走这里
-        if (s.startsWith(":")) {
-            s = s.substring(1);
-        }
-        while (s.startsWith("/")) {
-            s = s.substring(1);
-        }
-        // 剥离 query / fragment：否则 ".../a/b?tab=readme" 会把 "b?tab=readme" 当成仓库名拼进 API 路径
-        int queryIdx = s.indexOf('?');
-        if (queryIdx >= 0) {
-            s = s.substring(0, queryIdx);
-        }
-        int fragmentIdx = s.indexOf('#');
-        if (fragmentIdx >= 0) {
-            s = s.substring(0, fragmentIdx);
-        }
-        // 去掉尾部路径（issues 等）：只保留前两段
-        String[] segs = s.split("/");
-        if (segs.length < 2) {
-            return null;
-        }
-        String owner = segs[0].trim();
-        String repo = segs[1].trim();
-        if (repo.endsWith(".git")) {
-            repo = repo.substring(0, repo.length() - ".git".length());
-        }
-        if (owner.isEmpty() || repo.isEmpty()) {
-            return null;
-        }
-        return owner + "/" + repo;
+    public KeydroidxUpdateConfig(String baseUrl, String appName, String tokenSecret) {
+        this.baseUrl = baseUrl;
+        this.appName = appName;
+        this.tokenSecret = tokenSecret;
     }
 
-    /** 配置是否可执行检查（仓库地址能解析出 owner/repo） */
+    /** 配置是否可执行检查（服务地址、应用标识、网关密钥三项均非空） */
     public boolean isValid() {
-        return resolveRepoPath() != null;
+        return isNotBlank(baseUrl) && isNotBlank(appName) && isNotBlank(tokenSecret);
+    }
+
+    private static boolean isNotBlank(String s) {
+        return s != null && !s.trim().isEmpty();
+    }
+
+    public String getBaseUrl() {
+        return baseUrl;
+    }
+
+    public String getAppName() {
+        return appName;
+    }
+
+    public String getTokenSecret() {
+        return tokenSecret;
     }
 
     /**
-     * 解析实际使用的当前版本号：显式配置优先，否则从宿主 PackageInfo 读取。
+     * 解析实际用于比较的宿主 Version Code：显式配置优先，否则从 PackageInfo 读取。
      */
-    public String resolveCurrentVersion(Context context) {
-        if (currentVersion != null && !currentVersion.trim().isEmpty()) {
-            return normalizeVersion(currentVersion);
+    public long resolveCurrentVersionCode(Context context) {
+        if (currentVersionCode != null) {
+            return currentVersionCode;
         }
-        if (context != null) {
-            try {
-                PackageManager pm = context.getPackageManager();
-                PackageInfo pi = pm.getPackageInfo(context.getPackageName(), 0);
-                if (pi != null && pi.versionName != null) {
-                    return normalizeVersion(pi.versionName);
-                }
-            } catch (Throwable ignored) {
-                KeydroidxLog.w(TAG, "resolve current version failed, fallback to 0: " + ignored.getMessage());
-            }
-        }
-        return "0";
+        return readCurrentVersionCode(context);
     }
 
-    /** 归一化版本号：去 v/V 前缀与首尾空白 */
-    static String normalizeVersion(String v) {
-        if (v == null) {
-            return "0";
+    /**
+     * 读取宿主 APK 的 Version Code（API 28+ 使用 longVersionCode，低版本回退 versionCode）。
+     * 读取失败返回 0。
+     */
+    public static long readCurrentVersionCode(Context context) {
+        if (context == null) {
+            return 0;
         }
-        String s = v.trim();
-        // "v1.4" / "V1.4" → "1.4"（仅当 v 后紧跟数字才剥掉，避免误伤 "ver" 之类）
-        if (s.length() > 1 && (s.charAt(0) == 'v' || s.charAt(0) == 'V')
-                && Character.isDigit(s.charAt(1))) {
-            s = s.substring(1);
+        try {
+            PackageManager pm = context.getPackageManager();
+            PackageInfo pi = pm.getPackageInfo(context.getPackageName(), 0);
+            if (pi != null) {
+                if (Build.VERSION.SDK_INT >= 28) {
+                    return pi.getLongVersionCode();
+                }
+                return pi.versionCode;
+            }
+        } catch (Throwable t) {
+            KeydroidxLog.w(TAG, "resolve current version code failed, fallback to 0: " + t.getMessage());
         }
-        return s;
+        return 0;
     }
 
     // ───────────────────────── 链式配置 ─────────────────────────
@@ -179,18 +140,9 @@ public final class KeydroidxUpdateConfig {
         return this;
     }
 
-    public KeydroidxUpdateConfig setCurrentVersion(String currentVersion) {
-        this.currentVersion = currentVersion;
-        return this;
-    }
-
-    public KeydroidxUpdateConfig setIncludePreRelease(boolean includePreRelease) {
-        this.includePreRelease = includePreRelease;
-        return this;
-    }
-
-    public KeydroidxUpdateConfig setApkAssetKeyword(String apkAssetKeyword) {
-        this.apkAssetKeyword = apkAssetKeyword;
+    /** 显式覆盖当前 Version Code（默认自动读取宿主 PackageInfo.versionCode）。 */
+    public KeydroidxUpdateConfig setCurrentVersionCode(long currentVersionCode) {
+        this.currentVersionCode = currentVersionCode;
         return this;
     }
 
@@ -209,19 +161,7 @@ public final class KeydroidxUpdateConfig {
         return fallbackPassword == null ? "" : fallbackPassword.trim();
     }
 
-    public boolean isIncludePreRelease() {
-        return includePreRelease;
-    }
-
-    public String getApkAssetKeyword() {
-        return apkAssetKeyword;
-    }
-
     public int getTimeoutMs() {
         return timeoutMs > 0 ? timeoutMs : 10_000;
-    }
-
-    public String getRepoUrl() {
-        return repoUrl;
     }
 }

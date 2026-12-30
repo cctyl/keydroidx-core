@@ -1,0 +1,27 @@
+package io.github.cctyl.nokia.common.feedback;
+
+/**
+ * 网关动态 Token 生成实现模板。
+ *
+ * <p><b>使用方式：</b>将本文件复制为同目录下的 {@code TokenProvider.java}
+ * （包名与类名保持不变），需要对接网关时在 {@link #createToken(String)} 中
+ * 填入自己的 Token 生成实现。真实的 {@code TokenProvider.java} 已被
+ * {@code .gitignore} 忽略，不要提交到公开仓库。</p>
+ *
+ * <p>默认模板返回空字符串，项目可正常编译；未接入网关时不影响其他功能。</p>
+ */
+public final class TokenProvider {
+
+    private TokenProvider() {
+    }
+
+    /**
+     * 生成网关请求头 {@code Token} 的值。
+     *
+     * @param secret 网关 Token 密钥
+     * @return Token 字符串；默认模板返回空字符串
+     */
+    public static String createToken(String secret) {
+        return "";
+    }
+}

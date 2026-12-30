@@ -2,7 +2,6 @@ package io.github.cctyl.nokia.common.feedback;
 
 import android.content.Context;
 import android.os.Build;
-import android.provider.Settings;
 
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -14,17 +13,17 @@ import io.github.cctyl.nokia.common.log.KeydroidxLog;
  * 安装统计上报门面（单例/静态方法）。
  *
  * <p>与 {@link KeydroidxFeedback} 共享 {@link KeydroidxFeedbackConfig}（同一台服务器、同一套
- * 鉴权方式、同一个应用标识与版本）。SDK 内部从配置中的 {@code baseUrl} 自动拼接
+ * 网关动态 Token 鉴权、同一个应用标识与版本）。SDK 内部从配置中的 {@code baseUrl} 自动拼接
  * {@code /install} 路径，无需接入方单独配置。</p>
  *
  * <h3>上报时机（自动幂等）</h3>
  * <ul>
  *   <li>首次安装启动时上报一次；</li>
  *   <li>APP 版本升级后（versionName 变化）再上报一次；</li>
- *   <li>其余情况（同一 android_id + 同一版本）直接跳过，不重复上报。</li>
+ *   <li>其余情况（同一 device_id + 同一版本）直接跳过，不重复上报。</li>
  * </ul>
  *
- * <p>服务端按 {@code (app, android_id)} 去重：首次计为一次安装；同一设备再次上报
+ * <p>服务端按 {@code (app, device_id)} 去重：首次计为一次安装；同一设备再次上报
  * （例如升级）不重复计安装数，但会把该设备的版本等字段更新为最新。</p>
  *
  * <h3>接入示例</h3>
@@ -80,26 +79,32 @@ public final class KeydroidxInstall {
         sExecutor.execute(new Runnable() {
             @Override
             public void run() {
-                Context app = callerContext.getApplicationContext();
-                if (app == null) {
-                    app = callerContext;
+                try {
+                    Context app = callerContext.getApplicationContext();
+                    if (app == null) {
+                        app = callerContext;
+                    }
+                    doReportOnce(app, cfg, installUrl);
+                } catch (Throwable t) {
+                    // 兜底：连线程入口的意外异常也不能影响宿主
+                    KeydroidxLog.w(TAG, "reportOnce runnable error: "
+                            + t.getClass().getSimpleName() + ": " + t.getMessage(), t);
                 }
-                doReportOnce(app, cfg, installUrl);
             }
         });
     }
 
     private static void doReportOnce(Context context, KeydroidxFeedbackConfig cfg, String installUrl) {
         try {
-            String androidId = readAndroidId(context);
-            if (androidId == null) {
+            String deviceId = DeviceInfoCollector.readDeviceId(context);
+            if (deviceId == null) {
                 // 取不到 / 全零 → 放弃本次上报，避免产生脏数据被服务端拒
-                KeydroidxLog.w(TAG, "reportOnce aborted: android_id unavailable");
+                KeydroidxLog.w(TAG, "reportOnce aborted: device_id unavailable");
                 return;
             }
 
             // app_version 缺失时：去重判断必然失效，且上报成功后 putString(KEY_LAST_VERSION, null)
-            // 等价于移除该键，会导致每次启动都重复上报。与 androidId == null 同样处理：放弃本次上报。
+            // 等价于移除该键，会导致每次启动都重复上报。与 deviceId == null 同样处理：放弃本次上报。
             if (cfg.appVersion == null || cfg.appVersion.trim().isEmpty()) {
                 KeydroidxLog.w(TAG, "reportOnce aborted: app_version unavailable");
                 return;
@@ -108,20 +113,25 @@ public final class KeydroidxInstall {
             String lastId = prefs(context).getString(KEY_LAST_ANDROID_ID, null);
             String lastVer = prefs(context).getString(KEY_LAST_VERSION, null);
             // 同一台设备、同一版本已上报过 → 跳过
-            if (androidId.equals(lastId) && cfg.appVersion.equals(lastVer)) {
+            if (deviceId.equals(lastId) && cfg.appVersion.equals(lastVer)) {
                 return;
             }
 
             // 复用设备信息采集器（仅公开 API，不含隐私敏感数据）
             Map<String, Object> extras = DeviceInfoCollector.collect(context);
 
+            String systemVersion = Build.VERSION.RELEASE;
+            if (systemVersion == null || systemVersion.trim().isEmpty()) {
+                systemVersion = "unknown";
+            }
             String json = InstallUploader.buildInstallJson(
-                    cfg.appName, cfg.appVersion, androidId, extras);
-            boolean ok = InstallUploader.send(installUrl, cfg.secretKeyHex, json);
+                    cfg.appName, cfg.appVersion, deviceId,
+                    "android", systemVersion.trim(), extras);
+            boolean ok = InstallUploader.send(installUrl, cfg.tokenSecret, json);
             if (ok) {
                 // 只有上报成功才记录；失败的下次启动还会再试
                 prefs(context).edit()
-                        .putString(KEY_LAST_ANDROID_ID, androidId)
+                        .putString(KEY_LAST_ANDROID_ID, deviceId)
                         .putString(KEY_LAST_VERSION, cfg.appVersion)
                         .apply();
                 KeydroidxLog.d(TAG, "install report sent: " + cfg.appName + " v" + cfg.appVersion);
@@ -133,32 +143,6 @@ public final class KeydroidxInstall {
             KeydroidxLog.w(TAG, "reportOnce error: " + t.getClass().getSimpleName()
                     + ": " + t.getMessage(), t);
         }
-    }
-
-    /**
-     * 读取设备 ANDROID_ID。
-     *
-     * <p>Android 8+ 的 ANDROID_ID 按 (签名 key, 用户, 设备) 作用域隔离，
-     * 不同签名的 APP 拿到的值不一样——服务端也按 (app, android_id) 去重，与此一致。</p>
-     *
-     * @return 16 位十六进制串；取不到、空白、全零时返回 null（此时放弃上报）
-     */
-    @android.annotation.SuppressLint("HardwareIds")
-    private static String readAndroidId(Context context) {
-        String id = Settings.Secure.getString(
-                context.getContentResolver(), Settings.Secure.ANDROID_ID);
-        if (id == null || id.trim().isEmpty()) {
-            return null;
-        }
-        // 全零是部分 ROM 的返回值，无法用于去重，服务端也会拒绝
-        boolean allZero = true;
-        for (int i = 0; i < id.length(); i++) {
-            if (id.charAt(i) != '0') {
-                allZero = false;
-                break;
-            }
-        }
-        return allZero ? null : id;
     }
 
     private static android.content.SharedPreferences prefs(Context context) {

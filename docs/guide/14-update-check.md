@@ -1,8 +1,8 @@
-# 14 · 检查更新（GitHub Release 版本对比）
+# 14 · 检查更新（平台 Version Code 对比）
 
-> 通过 GitHub Releases API 查询远端最新版本号，与宿主当前 `versionName` 对比。
-> GitHub 网络不畅、检查失败时，引导用户前往蓝奏云网盘手动下载（提取码 `6666`，跳转前弹窗提示）。
-> 仓库地址由调用者传入，因此**任何宿主应用**都能复用同一套检查逻辑。
+> 版本码由自建日志平台 `GET /config?app=...` 下发（字段 `version_code`，整数），
+> 与宿主 APK 自身的 `PackageInfo.versionCode` 直接做数值比较，不再解析版本名字符串，也不使用 GitHub。
+> 检查失败时，引导用户前往备用网盘手动下载（默认蓝奏云，提取码 `6666`，跳转前弹窗提示）。
 
 ## 一、设计定位
 
@@ -12,65 +12,93 @@
 |---|---|---|
 | 纯逻辑（无 UI） | `KeydroidxUpdateChecker` | 宿主自建更新界面 / 只想拿结果数据 |
 | 可选 UI | `KeydroidxUpdateDialog` | 宿主不想自建界面，一行调用完成全流程 |
+| 配置读取 | `KeydroidxAppConfigClient`（见 [18 · 应用配置读取](./18-app-config.md)） | 请求 `/config` 并解析 `version_code` 与全部 `variables` |
 
 数据模型与配置对象：
 
 | 类 | 职责 |
 |---|---|
-| `KeydroidxUpdateConfig` | 检查配置（链式装配）：仓库地址必填，其余全部有默认值 |
-| `KeydroidxUpdateResult` | 检查结果：`UPDATE_AVAILABLE` / `UP_TO_DATE` / `FAILED` 三态 |
-| `KeydroidxUpdateInfo` | 远端最新版本信息（tag、APK 直链、更新说明等） |
+| `KeydroidxUpdateConfig` | 检查配置（链式装配）：`(baseUrl, appName, tokenSecret)` 必填，其余有默认值 |
+| `KeydroidxUpdateResult` | 检查结果：`UPDATE_AVAILABLE` / `UP_TO_DATE` / `FAILED` 三态 + `currentVersionCode` |
+| `KeydroidxUpdateInfo` | 远端最新版本信息（`versionCode`、下载地址、更新说明） |
 
-所在包：`io.github.cctyl.nokia.common.update`（keydroidx-common 模块，零第三方依赖）。
+所在包：`io.github.cctyl.nokia.common.update`（`KeydroidxAppConfigClient` 在 `io.github.cctyl.nokia.common.config`）。
 
 ## 二、检查流程
 
 ```text
 check(context, config, callback)
+    │ 当前 Version Code：config.setCurrentVersionCode 覆盖值，否则 PackageInfo.versionCode
     │ 后台单线程池执行
     ▼
-GET https://api.github.com/repos/{owner}/{repo}/releases/latest
-    │ org.json 解析（Android 内置，零依赖）
+GET <baseUrl>/config?app=<appName>   （请求头 Token 为网关动态令牌）
+    │ 响应 {"app":"...","version_code":106,"variables":{"update_url":"...","changelog":"..."}}
     ▼
-KeydroidxUpdateInfo { version, downloadUrl(apk 资产), changelog, ... }
-    │ compareVersion(currentVersion, 远端 version)
+KeydroidxUpdateInfo { versionCode, downloadUrl, htmlUrl, changelog }
+    │ 远端 versionCode > 当前 versionCode ?
     ▼
 UPDATE_AVAILABLE / UP_TO_DATE ──主线程回调──▶ 宿主
     │
-    └─ 任何异常（无网/超时/403/404/解析失败）→ FAILED
+    └─ 任何异常（无网/超时/非 200/解析失败/version_code 缺失）→ FAILED
          宿主引导用户前往 fallbackUrl（默认蓝奏云，先提示提取码再跳转）
 ```
 
 要点：
 
-- **仓库地址解析**：兼容 `https://github.com/a/b`、`github.com/a/b/`、`a/b`、`git@github.com:a/b.git`、带 `/issues` 等子路径，统一解析出 `owner/repo`。
-- **当前版本号**：`config.currentVersion` 显式配置优先；未配置时自动读宿主 `PackageInfo.versionName`。
-- **APK 直链**：从 Release `assets` 里挑首个匹配资产——默认匹配 `*.apk`（忽略大小写），`setApkAssetKeyword("xxx")` 可改为 contains 匹配指定命名；无 APK 资产时 `resolveDownloadUrl()` 退回 Release 页面地址。
-- **预发布**：`setIncludePreRelease(true)` 时改查 `/releases` 列表取最新非 draft（含 pre-release）。
-- **版本号比较**：`compareVersion(a, b)` 支持语义化版本（`1.10 > 1.9`）、`v` 前缀、数字/字母边界切分（`1.2.3-beta2`），修饰段小于正式段（`1.2.3-beta < 1.2.3`）。
-- **失败归一**：所有异常统一收敛为 `FAILED`，绝不抛出、绝不崩溃；HTTP 请求带 `User-Agent`（GitHub API 缺失 UA 会 403）。
+- **Version Code 来源**：默认读宿主 `PackageInfo`（API 28+ 用 `longVersionCode`，低版本 `versionCode`）；
+  测试或特殊场景可用 `config.setCurrentVersionCode(long)` 覆盖。服务端未配置 `version_code`（`null`）或 ≤0 时返回 `FAILED`。
+- **变量约定**（均为可选字符串）：
+  - `update_url` → 更新链接（可能是网盘链接，也可能是文件下载直链）；
+  - `changelog` / `release_notes` / `update_log` → 更新说明。
+- **失败归一**：所有异常统一收敛为 `FAILED`，绝不抛出、绝不崩溃。
 - **权限**：宿主需声明 `android.permission.INTERNET`。
+
+### 变量读取与本地默认值（断网兜底）
+
+`KeydroidxAppConfigClient` 断网、超时、非 200 或解析失败时只回调 `(null, error)`，不抛异常。
+检查更新本身只消费 `version_code` 与上表的更新变量；业务自用变量必须带本地默认值，
+推荐统一用 `fetchWithDefaults`（完整 API 见 [18 · 应用配置读取](./18-app-config.md)）：
+
+```java
+Map<String, String> defaults = new HashMap<>();
+defaults.put("feature_tip", "默认提示");
+defaults.put("update_channel", "stable");
+
+KeydroidxAppConfigClient.fetchWithDefaults(defaults, (config, error) -> {
+    // 无论网络是否可用，config 都不为 null：
+    // 成功：本地默认值 + 远端变量（远端非空值优先）；失败：纯本地默认值，versionCode=null
+    String tip = config.variable("feature_tip", "默认提示");
+    String channel = config.variable("update_channel", "stable");
+});
+```
+
+- 已有 `AppConfig` 时用 `config.variable("名称", "本地默认值")` 读取，远端缺失或为空串自动回退；
+  `config.variablesWithDefaults(defaults)` 可拿到合并后的完整变量表。
+- 没有版本号（请求失败或 `version_code=null`）时检查更新返回 `FAILED`，不会提示升级：
+  自动检查仅记日志、下次启动重试；手动检查弹「检查更新失败」并引导备用网盘。
+- 反馈上传 / 安装上报失败同样只返回 `false` 并写日志，不会抛出异常影响宿主。
+- 示例 App 主界面有「读取变量（带本地默认值）」按钮，可直接断网点击验证回退行为。
 
 ## 三、快速接入
 
 ### ① 纯回调（宿主自建 UI）
 
 ```java
-KeydroidxUpdateChecker.check(this,
-        new KeydroidxUpdateConfig("https://github.com/cctyl/keydroidx-launcher"),
-        result -> {
-            switch (result.status) {
-                case UPDATE_AVAILABLE:
-                    // result.info.version / changelog / resolveDownloadUrl()
-                    break;
-                case UP_TO_DATE:
-                    break;
-                case FAILED:
-                    // 引导用户前往备用下载地址
-                    // config.getFallbackUrl() 或 KeydroidxUpdateConfig.DEFAULT_FALLBACK_URL
-                    break;
-            }
-        });
+KeydroidxUpdateConfig config = new KeydroidxUpdateConfig(baseUrl, "myapp", tokenSecret);
+KeydroidxUpdateChecker.check(this, config, result -> {
+    switch (result.status) {
+        case UPDATE_AVAILABLE:
+            // result.currentVersionCode / result.info.versionCode
+            // result.info.changelog / result.info.resolveDownloadUrl()
+            break;
+        case UP_TO_DATE:
+            break;
+        case FAILED:
+            // 引导用户前往备用下载地址
+            // config.getFallbackUrl() 或 KeydroidxUpdateConfig.DEFAULT_FALLBACK_URL
+            break;
+    }
+});
 ```
 
 回调保证在主线程派发；内部异常全部吞掉，不会影响宿主正常运行。
@@ -80,53 +108,49 @@ KeydroidxUpdateChecker.check(this,
 ```java
 // Activity 里一行调用：检查 → 按结果弹窗 → 跳转
 KeydroidxUpdateDialog.checkAndShow(this,
-        new KeydroidxUpdateConfig("https://github.com/cctyl/keydroidx-launcher"));
+        new KeydroidxUpdateConfig(baseUrl, "myapp", tokenSecret));
 ```
 
 弹窗行为：
 
 | 结果 | 标题 | 左软键 | 右软键 |
 |---|---|---|---|
-| 有新版本 | 发现新版本（展示当前/最新版本号 + 更新说明摘要） | 「更新」→ 浏览器打开 APK 直链（无 APK 资产时打开 Release 页） | 取消 |
+| 有新版本 | 发现新版本（展示当前/最新版本号 + 更新说明摘要） | 「更新」→ 浏览器打开变量下发的下载地址 | 取消 |
 | 已是最新 | 已是最新版本 | 确认 | 关闭 |
 | 检查失败 | 检查更新失败 | 「网盘下载」→ 先弹「网盘提取码」提示（默认 `6666`），确认后跳转备用地址 | 取消 |
 
 ### ③ 配置项一览
 
 ```java
-KeydroidxUpdateConfig config = new KeydroidxUpdateConfig("https://github.com/cctyl/keydroidx-launcher")
+KeydroidxUpdateConfig config = new KeydroidxUpdateConfig(baseUrl, "myapp", tokenSecret)
         .setFallbackUrl(KeydroidxUpdateConfig.DEFAULT_FALLBACK_URL) // 失败备用下载地址（默认蓝奏云）
         .setFallbackPassword(KeydroidxUpdateConfig.DEFAULT_FALLBACK_PASSWORD) // 备用网盘提取码（默认 6666，空串=无需密码）
-        .setCurrentVersion(null)         // 不传则自动读宿主 versionName
-        .setIncludePreRelease(false)     // 是否把 pre-release 纳入检查
-        .setApkAssetKeyword(null)        // APK 资产匹配关键字；null = 任意 *.apk
+        .setCurrentVersionCode(1L)       // 不传则自动读宿主 PackageInfo.versionCode
         .setTimeoutMs(10_000);           // 连接/读取超时
 ```
+
+`baseUrl`、`appName`、`tokenSecret` 与反馈/安装统计共用同一份配置，通常直接取
+`KeydroidxFeedback.getConfig()` 的 `baseUrl / appName / tokenSecret`。
 
 ### ④ 检查结果对象
 
 ```java
 public class KeydroidxUpdateResult {
-    public enum Status { UPDATE_AVAILABLE, UP_TO_DATE, ERROR }
+    public enum Status { UPDATE_AVAILABLE, UP_TO_DATE, FAILED }
     public final Status status;
-    @Nullable public final KeydroidxUpdateInfo info;   // 仅 UPDATE_AVAILABLE 时非空
-    public final String currentVersion;            // 参与对比的当前版本
-    @Nullable public final String error;           // 失败原因描述
+    @Nullable public final KeydroidxUpdateInfo info;
+    public final long currentVersionCode;   // 当前宿主 Version Code
+    @Nullable public final String error;
 }
 
 public class KeydroidxUpdateInfo {
-    public final String version;      // 解析出的语义版本（去 v 前缀）
-    public final String tagName;      // Release tag 原文
-    public final String releaseName;  // Release 标题
-    public final String htmlUrl;      // Release 页面地址
-    public final String downloadUrl;  // APK 资产直链（可能为空）
-    public final String assetName;    // APK 资产文件名
-    public final long assetSize;      // APK 字节数
-    public final String changelog;    // Release body 原文
-    public final String publishTime;  // 发布时间（ISO 字符串）
+    public final long versionCode;            // 远端最新 Version Code
+    public final String downloadUrl;          // 变量 update_url（网盘链接或文件直链）
+    public final String htmlUrl;              // 保留兼容字段，始终为 null
+    public final String changelog;            // 变量 changelog / release_notes / update_log
 
-    public boolean isNewerThan(String currentVersion)
-    public String resolveDownloadUrl()   // downloadUrl 为空时回退 htmlUrl
+    public boolean isNewerThan(long currentVersionCode)
+    public String resolveDownloadUrl()        // 返回 downloadUrl；为空时由弹窗回退备用网盘
 }
 ```
 
@@ -139,23 +163,14 @@ KeydroidxUpdateChecker.check(context, config, result -> {
 });
 ```
 
-### ⑥ 实现细节
-
-- 请求地址：`{API_BASE}/{repoPath}/releases?per_page=5`，只看最近 5 个 Release；
-- 响应体上限 **256KB**，超限视为异常响应；
-- 版本比较：`KeydroidxUpdateChecker.compareVersion(a, b)`（支持预发布后缀），也可独立使用。
-
 ## 四、自动检查更新（每日一次 + 进入应用弹窗提醒）
-
-> 2026-09 新增：在手动检查之上提供「每日一次后台检查 + 进入应用后弹窗提醒」的完整方案。
-> 不发系统通知（功能机场景下弹窗体验更好），弹窗复用符合 FEATURE_PHONE_UI_SPEC 的紧凑组件。
 
 ### 1. 涉及类
 
 | 类 | 职责 |
 |---|---|
 | `KeydroidxAutoUpdateChecker` | 门面：每日节流检查 + 落「待提醒」记录 + 弹窗展示 |
-| `KeydroidxUpdatePrefs` | 持久化（SP 文件 `nokia_update_prefs`）：开关、忽略版本、按天节流、待提醒记录 |
+| `KeydroidxUpdatePrefs` | 持久化（SP 文件 `nokia_update_prefs`）：开关、忽略版本码、按天节流、待提醒记录 |
 
 ### 2. 行为规则（全部自动生效，宿主无需关心）
 
@@ -163,26 +178,26 @@ KeydroidxUpdateChecker.check(context, config, result -> {
 |---|---|
 | 检查开关 | `auto_check_enabled` **默认开启**，用户可关（关于页开关卡片 / 宿主自建设置项） |
 | 检查节流 | 一天最多成功检查一次（本地时区按天记）；失败不记当天，下次进程启动重试 |
-| 提醒记录 | 发现新版本且未被忽略 → 存 `pending_update`（含 version / changelog / APK 直链，changelog 截断 400 字符） |
+| 提醒记录 | 发现新版本且未被忽略 → 存 `pending_update`（含 `version_code` / changelog / 下载地址） |
 | 弹窗节流 | **一天最多弹一次**——弹出即记当天，无论用户选更新/忽略还是 BACK 关闭 |
-| 忽略版本 | 「忽略此版本」= 该版本永不再提醒，直到出现更新的 Release（`compareVersion` 判定） |
-| 过期清理 | 待提醒版本 ≤ 宿主当前版本时自动清掉（宿主升级后不留垃圾数据） |
+| 忽略版本 | 「忽略此版本」= 该 Version Code 永不再提醒，直到出现更大的 Version Code |
+| 过期清理 | 待提醒 Version Code ≤ 宿主当前 Version Code 时自动清掉 |
 
 ### 3. 接入（宿主两行代码）
 
 ```java
 // ① Application.attachBaseContext 主进程块（建议延迟数百毫秒以上避开冷启动）：
-KeydroidxAutoUpdateChecker.checkOncePerDay(this,
-        new KeydroidxUpdateConfig("https://github.com/<owner>/<repo>"), 8000);
+KeydroidxUpdateConfig updateConfig =
+        new KeydroidxUpdateConfig(baseUrl, "myapp", tokenSecret);
+KeydroidxAutoUpdateChecker.checkOncePerDay(this, updateConfig, 8000);
 
 // ② 主界面 Activity.onCreate（首帧就绪后延迟约 1.5s，避免与启动期权限弹窗抢焦点）：
 KeydroidxAutoUpdateChecker.showPendingUpdateDialog(this, updateConfig);
 ```
 
 **关于 ② 的两次尝试**：① 的检查在后台延迟 8s + 网络耗时，普遍晚于首帧。
-推荐像 launcher 一样 postDelayed 两次（1.5s 处理「上次检查遗留的待提醒」、
-15s 处理「本次启动刚完成的检查」），并用「本次会话已弹过」标志防止重弹——
-不过弹窗本身已有 `last_remind_day` 按天节流兜底，即使每次 onCreate 都调用也不会骚扰用户。
+推荐 postDelayed 两次（1.5s 处理「上次检查遗留的待提醒」、15s 处理「本次启动刚完成的检查」），
+并用「本次会话已弹过」标志防止重弹——弹窗本身已有 `last_remind_day` 按天节流兜底。
 
 ### 4. 弹窗交互（`KeydroidxUpdateReminderDialog`）
 
@@ -191,8 +206,8 @@ KeydroidxAutoUpdateChecker.showPendingUpdateDialog(this, updateConfig);
 
 | 按键 | 行为 |
 |---|---|
-| LSK / CENTER | 「更新」→ 浏览器打开 APK 直链（无直链回退 Release 页 / 蓝奏云网盘，带提取码提示） |
-| RSK | 「忽略此版本」→ 该版本永不再提醒 |
+| LSK / CENTER | 「更新」→ 浏览器打开下载地址（无地址回退备用网盘，带提取码提示） |
+| RSK | 「忽略此版本」→ 该 Version Code 永不再提醒 |
 | UP / DOWN | 滚动更新说明（触屏滑动同样可滚） |
 | BACK | 仅关闭（当天不再弹，次日再提醒） |
 
@@ -201,27 +216,23 @@ changelog 展示前会做清洗：去 markdown 标题井号/加粗星号、去�
 ### 5. 宿主设置项（可选）
 
 - **关于页（零成本）**：宿主使用标准 `KeydroidxAboutFragment` 且 `setShowUpdateCheck(true)` 时，
-  「自动检查更新」开关卡片自动出现在「检查更新」下方，读写的就是 `KeydroidxUpdatePrefs`；
+  「检查更新」与「自动检查更新」卡片自动出现；更新检查使用 `KeydroidxFeedback.getConfig()` 的平台配置，
+  如需覆盖当前 Version Code 可调 `KeydroidxAboutConfig.setUpdateCurrentVersionCode(long)`；
 - **自建设置项**：直接读写 `KeydroidxUpdatePrefs.isAutoCheckEnabled/setAutoCheckEnabled`。
 
-### 6. 宿主注意事项（红线）
+### 6. 宿主注意事项
 
 1. **`attachBaseContext` 阶段 `getApplicationContext()` 返回 null**（Application 尚未回填），
    common 已在内部兼容（回退用传入 context）；宿主不要在该阶段自行调用 `getApplicationContext()`；
-2. **flavor 渠道后缀必须剥离**：`1.3.2-open` 之类的 versionName 会被 semver 当成 pre-release 修饰段，
-   与 GitHub 裸 tag（`1.3.2`）比较时判为「更小」→ 每天误报更新。接入方式：
-   ```java
-   config.setCurrentVersion(versionName.replaceFirst("-" + Pattern.quote(BuildConfig.FLAVOR) + "(-\\d+)?$", ""));
-   ```
-   无 flavor 的应用可跳过（不调 `setCurrentVersion`，默认读 PackageInfo）；
+2. 平台版本比较不再受 versionName 渠道后缀影响（使用整数 Version Code），无需剥离 flavor 后缀；
 3. 宿主需声明 `android.permission.INTERNET`；弹窗不依赖任何通知权限。
 
 ### 7. 测试技巧（不污染用户数据）
 
-debug 包可用 `run-as` 直接改 SP，无需 `pm clear`、无需压低版本号联网等待：
+debug 包可用 `run-as` 直接改 SP：
 
 ```bash
-# 构造待提醒记录（pending_update 为 JSON：version/changelog/download_url）
+# 构造待提醒记录（pending_update 为 JSON：version_code/changelog/download_url）
 adb shell run-as <pkg> cp /data/local/tmp/prefs.xml shared_prefs/nokia_update_prefs.xml
 ```
 
@@ -230,7 +241,9 @@ adb shell run-as <pkg> cp /data/local/tmp/prefs.xml shared_prefs/nokia_update_pr
 ## 五、测试
 
 - 单元测试：`keydroidx-common/src/test/.../update/KeydroidxUpdateCheckerTest.java`
-  覆盖仓库地址解析、版本号比较（含预发布/空值）、Release JSON 解析。
-- 示例 App：sample 主界面新增「检查更新（复古弹窗）」与「检查更新（纯回调 API）」
-  两个按钮，使用 `https://github.com/cctyl/keydroidx-launcher` 实测
-  （该仓库最新 Release 携带 `*.apk` 资产，可验证直链提取与版本对比）。
+  覆盖配置校验、Version Code 比较、变量映射与缺失版本码失败；
+  `.../config/KeydroidxAppConfigClientTest.java` 覆盖 `/config` JSON 解析（`version_code` 与 `variables`）
+  及变量默认值回退（`variable(name, default)`、`variablesWithDefaults`、`mergeVariables`）。
+- 示例 App：主界面「检查更新（复古弹窗）」「检查更新（纯回调 API）」使用
+  `KeydroidxFeedback.getConfig()` 的平台配置（网关地址与密钥来自 `local.properties`）实测；
+  「读取变量（带本地默认值）」按钮演示断网时回退本地默认值。

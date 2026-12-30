@@ -2,79 +2,51 @@ package io.github.cctyl.nokia.common.update;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-import org.json.JSONObject;
 import org.junit.Test;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import io.github.cctyl.nokia.common.config.KeydroidxAppConfigClient;
+
 /**
- * 检查更新纯逻辑单元测试：仓库地址解析、版本号比较、Release JSON 解析。
+ * 检查更新纯逻辑单元测试：平台配置校验、Version Code 比较、下载变量映射、备用网盘设置。
  */
 public class KeydroidxUpdateCheckerTest {
 
-    // ---------- resolveRepoPath ----------
+    private static KeydroidxUpdateConfig newConfig() {
+        return new KeydroidxUpdateConfig("https://your.server.com/api/prefix",
+                "keydroidx-sample", "token-secret");
+    }
+
+    // ---------- 配置校验 ----------
 
     @Test
-    public void repoPath_standardUrl() {
-        assertEquals("cctyl/keydroidx-launcher",
-                new KeydroidxUpdateConfig("https://github.com/cctyl/keydroidx-launcher").resolveRepoPath());
+    public void config_validWhenAllFieldsPresent() {
+        KeydroidxUpdateConfig c = newConfig();
+        assertTrue(c.isValid());
+        assertEquals("https://your.server.com/api/prefix", c.getBaseUrl());
+        assertEquals("keydroidx-sample", c.getAppName());
+        assertEquals("token-secret", c.getTokenSecret());
     }
 
     @Test
-    public void repoPath_variants() {
-        assertEquals("a/b", new KeydroidxUpdateConfig("github.com/a/b/").resolveRepoPath());
-        assertEquals("a/b", new KeydroidxUpdateConfig("a/b").resolveRepoPath());
-        assertEquals("a/b", new KeydroidxUpdateConfig("https://github.com/a/b.git").resolveRepoPath());
-        assertEquals("a/b", new KeydroidxUpdateConfig("git@github.com:a/b.git").resolveRepoPath());
-        assertEquals("a/b", new KeydroidxUpdateConfig("https://github.com/a/b/issues").resolveRepoPath());
-    }
-
-    @Test
-    public void repoPath_invalid() {
-        assertNull(new KeydroidxUpdateConfig("https://github.com/onlyone").resolveRepoPath());
-        assertNull(new KeydroidxUpdateConfig("").resolveRepoPath());
-        assertNull(new KeydroidxUpdateConfig(null).resolveRepoPath());
-    }
-
-    // ---------- compareVersion ----------
-
-    @Test
-    public void compare_basic() {
-        assertEquals(1, KeydroidxUpdateChecker.compareVersion("1.2", "1.1"));
-        assertEquals(-1, KeydroidxUpdateChecker.compareVersion("1.9", "1.10"));
-        assertEquals(0, KeydroidxUpdateChecker.compareVersion("1.2", "1.2"));
-        assertEquals(0, KeydroidxUpdateChecker.compareVersion("1.2", "1.2.0"));
-    }
-
-    @Test
-    public void compare_vPrefixAndMixed() {
-        assertEquals(0, KeydroidxUpdateChecker.compareVersion("v1.2.3", "1.2.3"));
-        assertEquals(1, KeydroidxUpdateChecker.compareVersion("2.0", "1.9.9"));
-        assertEquals(1, KeydroidxUpdateChecker.compareVersion("1.2.10", "1.2.9"));
-    }
-
-    @Test
-    public void compare_prerelease() {
-        // 正式版 > 预发布
-        assertEquals(1, KeydroidxUpdateChecker.compareVersion("1.2.3", "1.2.3-beta"));
-        assertEquals(-1, KeydroidxUpdateChecker.compareVersion("1.2.3-beta", "1.2.3"));
-        assertEquals(1, KeydroidxUpdateChecker.compareVersion("1.2.4-beta", "1.2.3"));
-        assertEquals(-1, KeydroidxUpdateChecker.compareVersion("1.2.3-rc1", "1.2.3-rc2"));
-    }
-
-    @Test
-    public void compare_nullAndGarbage() {
-        assertEquals(1, KeydroidxUpdateChecker.compareVersion("1.0", null));
-        assertEquals(-1, KeydroidxUpdateChecker.compareVersion(null, "1.0"));
-        assertEquals(0, KeydroidxUpdateChecker.compareVersion(null, null));
+    public void config_invalidWhenAnyFieldBlank() {
+        assertFalse(new KeydroidxUpdateConfig("", "app", "token").isValid());
+        assertFalse(new KeydroidxUpdateConfig("https://x", " ", "token").isValid());
+        assertFalse(new KeydroidxUpdateConfig("https://x", "app", "").isValid());
+        assertFalse(new KeydroidxUpdateConfig(null, "app", "token").isValid());
     }
 
     // ---------- 备用网盘（蓝奏云 + 提取码） ----------
 
     @Test
     public void fallback_defaultLanzouWithPassword() {
-        KeydroidxUpdateConfig c = new KeydroidxUpdateConfig("a/b");
+        KeydroidxUpdateConfig c = newConfig();
         assertEquals("https://wwbbn.lanzouw.com/b01d7bpefi", c.getFallbackUrl());
         assertEquals("6666", c.getFallbackPassword());
     }
@@ -82,7 +54,7 @@ public class KeydroidxUpdateCheckerTest {
     @Test
     public void fallback_customUrlClearsDefaultPassword() {
         // 换成自定义网盘时不能把蓝奏云的提取码误提示给别的网盘
-        KeydroidxUpdateConfig c = new KeydroidxUpdateConfig("a/b")
+        KeydroidxUpdateConfig c = newConfig()
                 .setFallbackUrl("https://example.com/dl");
         assertEquals("https://example.com/dl", c.getFallbackUrl());
         assertEquals("", c.getFallbackPassword());
@@ -90,54 +62,84 @@ public class KeydroidxUpdateCheckerTest {
 
     @Test
     public void fallback_customUrlWithExplicitPassword() {
-        KeydroidxUpdateConfig c = new KeydroidxUpdateConfig("a/b")
+        KeydroidxUpdateConfig c = newConfig()
                 .setFallbackUrl("https://example.com/dl")
                 .setFallbackPassword("1234");
         assertEquals("1234", c.getFallbackPassword());
     }
 
-    // ---------- parseRelease ----------
+    // ---------- 平台 /config 的 Version Code ----------
 
     @Test
-    public void parseRelease_withApkAsset() throws Exception {
-        JSONObject rel = new JSONObject("{"
-                + "\"tag_name\":\"v1.4.0\","
-                + "\"name\":\"Release 1.4\","
-                + "\"html_url\":\"https://github.com/a/b/releases/tag/v1.4.0\","
-                + "\"body\":\"  修复若干bug  \","
-                + "\"published_at\":\"2026-09-01T00:00:00Z\","
-                + "\"assets\":[{"
-                + "  \"name\":\"app-release.apk\","
-                + "  \"size\":123456,"
-                + "  \"browser_download_url\":\"https://github.com/a/b/releases/download/v1.4.0/app-release.apk\""
-                + "}]}");
+    public void platformConfig_higherVersionCode_isUpdateAvailable() {
+        Map<String, String> vars = new LinkedHashMap<>();
+        vars.put("update_url", "https://example.com/keydroidx-2.apk");
+        vars.put("changelog", "新增变量下发");
+        KeydroidxAppConfigClient.AppConfig cfg =
+                new KeydroidxAppConfigClient.AppConfig("keydroidx-sample", 2L, vars);
 
-        KeydroidxUpdateInfo info = KeydroidxUpdateChecker.parseRelease(rel, new KeydroidxUpdateConfig("a/b"));
-        assertEquals("1.4.0", info.version);
-        assertEquals("v1.4.0", info.tagName);
-        assertEquals("https://github.com/a/b/releases/download/v1.4.0/app-release.apk", info.downloadUrl);
-        assertEquals("app-release.apk", info.assetName);
-        assertEquals(123456, info.assetSize);
-        assertEquals("修复若干bug", info.changelog);
-        assertTrue(info.isNewerThan("1.3.0"));
-        assertFalse(info.isNewerThan("1.4.0"));
-        assertEquals(info.downloadUrl, info.resolveDownloadUrl());
+        KeydroidxUpdateResult result = KeydroidxUpdateChecker.buildPlatformResult(cfg, 1L);
+        assertEquals(KeydroidxUpdateResult.Status.UPDATE_AVAILABLE, result.status);
+        assertNotNull(result.info);
+        assertEquals(2L, result.info.versionCode);
+        assertEquals("https://example.com/keydroidx-2.apk", result.info.resolveDownloadUrl());
+        assertEquals("新增变量下发", result.info.changelog);
+        assertEquals(1L, result.currentVersionCode);
+        assertTrue(result.info.isNewerThan(1L));
+        assertFalse(result.info.isNewerThan(2L));
     }
 
     @Test
-    public void parseRelease_noAsset_fallsBackToHtmlUrl() throws Exception {
-        JSONObject rel = new JSONObject("{"
-                + "\"tag_name\":\"v0.9.0\","
-                + "\"html_url\":\"https://github.com/a/b/releases/tag/v0.9.0\""
-                + "}");
-        KeydroidxUpdateInfo info = KeydroidxUpdateChecker.parseRelease(rel, new KeydroidxUpdateConfig("a/b"));
-        assertEquals("0.9.0", info.version);
-        assertNull(info.downloadUrl);
-        assertEquals("https://github.com/a/b/releases/tag/v0.9.0", info.resolveDownloadUrl());
+    public void platformConfig_sameOrLowerVersionCode_isUpToDate() {
+        KeydroidxAppConfigClient.AppConfig same =
+                new KeydroidxAppConfigClient.AppConfig("app", 2L, null);
+        assertEquals(KeydroidxUpdateResult.Status.UP_TO_DATE,
+                KeydroidxUpdateChecker.buildPlatformResult(same, 2L).status);
+
+        KeydroidxAppConfigClient.AppConfig lower =
+                new KeydroidxAppConfigClient.AppConfig("app", 1L, null);
+        assertEquals(KeydroidxUpdateResult.Status.UP_TO_DATE,
+                KeydroidxUpdateChecker.buildPlatformResult(lower, 2L).status);
     }
 
     @Test
-    public void parseRelease_invalid() throws Exception {
-        assertNull(KeydroidxUpdateChecker.parseRelease(new JSONObject("{}"), new KeydroidxUpdateConfig("a/b")));
+    public void platformConfig_missingOrInvalidVersionCode_isFailed() {
+        KeydroidxUpdateResult missing = KeydroidxUpdateChecker.buildPlatformResult(
+                new KeydroidxAppConfigClient.AppConfig("app", null, null), 1L);
+        assertEquals(KeydroidxUpdateResult.Status.FAILED, missing.status);
+        assertTrue(missing.error.contains("Version Code"));
+
+        KeydroidxUpdateResult zero = KeydroidxUpdateChecker.buildPlatformResult(
+                new KeydroidxAppConfigClient.AppConfig("app", 0L, null), 1L);
+        assertEquals(KeydroidxUpdateResult.Status.FAILED, zero.status);
+    }
+
+    @Test
+    public void platformConfig_onlyUpdateUrlIsUsedAsDownloadLink() {
+        Map<String, String> vars = new LinkedHashMap<>();
+        vars.put("download_url", "https://example.com/d.apk");
+        vars.put("url", "https://example.com/u.apk");
+        vars.put("release_url", "https://example.com/release");
+        vars.put("update_page", "https://example.com/page");
+        KeydroidxAppConfigClient.AppConfig cfg =
+                new KeydroidxAppConfigClient.AppConfig("app", 5L, vars);
+        KeydroidxUpdateResult result = KeydroidxUpdateChecker.buildPlatformResult(cfg, 1L);
+        assertNull(result.info.downloadUrl);
+        assertNull(result.info.resolveDownloadUrl());
+        assertNull(result.info.htmlUrl);
+        assertNull(result.info.changelog);
+
+        Map<String, String> updateUrl = new LinkedHashMap<>();
+        updateUrl.put("update_url", "https://example.com/update");
+        KeydroidxAppConfigClient.AppConfig cfg2 =
+                new KeydroidxAppConfigClient.AppConfig("app", 5L, updateUrl);
+        KeydroidxUpdateResult result2 = KeydroidxUpdateChecker.buildPlatformResult(cfg2, 1L);
+        assertEquals("https://example.com/update", result2.info.resolveDownloadUrl());
+    }
+
+    @Test
+    public void currentVersionCodeOverrideWinsWithoutContext() {
+        KeydroidxUpdateConfig c = newConfig().setCurrentVersionCode(7L);
+        assertEquals(7L, c.resolveCurrentVersionCode(null));
     }
 }

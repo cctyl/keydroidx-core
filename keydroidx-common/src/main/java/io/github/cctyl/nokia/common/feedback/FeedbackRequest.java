@@ -10,24 +10,26 @@ import java.util.Map;
 public final class FeedbackRequest {
 
     public final String uploadUrl;
-    public final String secretKeyHex;
+    public final String tokenSecret;
     public final String appName;
     public final String appVersion;
+    public final String deviceId;
     public final String contact;
     public final String comment;
     public final File logDir;
     public final boolean attachLog;
     public final Map<String, Object> extras;
 
-    public FeedbackRequest(String uploadUrl, String secretKeyHex,
+    public FeedbackRequest(String uploadUrl, String tokenSecret,
                            String appName, String appVersion,
-                           String contact, String comment,
+                           String deviceId, String contact, String comment,
                            File logDir, boolean attachLog,
                            Map<String, Object> extras) {
         this.uploadUrl = uploadUrl;
-        this.secretKeyHex = secretKeyHex;
+        this.tokenSecret = tokenSecret;
         this.appName = appName;
         this.appVersion = appVersion;
+        this.deviceId = deviceId;
         this.contact = contact;
         this.comment = comment;
         this.logDir = logDir;

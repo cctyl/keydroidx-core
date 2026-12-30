@@ -4,7 +4,7 @@ import java.io.File;
 import java.util.Map;
 
 /**
- * @deprecated 协议已升级为 HTTP，请使用 {@link FeedbackUploader}。
+ * @deprecated 旧协议入口，请使用 {@link FeedbackUploader}。
  */
 @Deprecated
 public final class KdfbUploader {
@@ -42,11 +42,12 @@ public final class KdfbUploader {
         return new ZipResult(res.zipBytes, res.includedFiles, res.skippedFiles, res.originalTotalBytes);
     }
 
-    public static boolean submit(String host, int port, String privateKeyHex,
-                                 String appName, String appVersion,
+    public static boolean submit(String host, int port, String tokenSecret,
+                                 String appName, String appVersion, String deviceId,
                                  String contact, String comment,
                                  File logDir, Map<String, Object> extras) {
         String url = "http://" + host + ":" + port + "/upload";
-        return FeedbackUploader.submit(url, privateKeyHex, appName, appVersion, contact, comment, logDir, extras);
+        return FeedbackUploader.submit(url, tokenSecret, appName, appVersion, deviceId,
+                contact, comment, logDir, extras);
     }
 }
