@@ -51,6 +51,8 @@ public class KeydroidxLog {
     private static volatile String sCustomTag = null;
     /** {@link #init} 用应用名称（Application label / 包名）推导出的 TAG；null 表示尚未 init。 */
     private static volatile String sAppNameTag = null;
+    /** {@link #init} 传入的应用 Context，供 SDK 内部做持久化缓存（如 /config 五天下发节流）使用。 */
+    private static volatile Context sAppContext = null;
     private static volatile LogErrorMarker sErrorMarker;
 
     private static final SimpleDateFormat TIME_FORMAT =
@@ -85,6 +87,7 @@ public class KeydroidxLog {
             // attachBaseContext() 阶段 getApplicationContext() 尚为 null（Application 还未挂到 LoadedApk），
             // 此时直接用传入的 Context——它的 ContextImpl 已可用，getSharedPreferences/getExternalFilesDir 正常。
             Context appCtx = appContext(context);
+            sAppContext = appCtx;
             // 记录「应用名称」推导出的 TAG，作为未自定义 TAG（或已清除自定义）时的默认值。
             sAppNameTag = resolveAppName(appCtx);
             sLogDir = logDir;
@@ -123,6 +126,12 @@ public class KeydroidxLog {
     private static Context appContext(@NonNull Context context) {
         Context appCtx = context.getApplicationContext();
         return appCtx != null ? appCtx : context;
+    }
+
+    /** SDK 内部使用：获取 {@link #init} 时保存的应用 Context；未初始化时返回 null。 */
+    @Nullable
+    public static Context getAppContext() {
+        return sAppContext;
     }
 
     /**

@@ -190,7 +190,7 @@ public class KeydroidxAboutFragment extends KeydroidxScrollPageFragment {
         // 3.1 检查更新（使用平台 /config 下发的 Version Code，置于链接区首位作为主操作）
         if (config.isShowUpdateCheck()) {
             addCheckUpdateCard(llLinks);
-            // 3.1.1 自动检查更新开关（每日一次 + 可忽略版本）
+            // 3.1.1 自动检查更新开关（每 5 天一次 + 可忽略版本）
             addAutoUpdateToggleCard(llLinks);
         }
 
@@ -397,7 +397,7 @@ public class KeydroidxAboutFragment extends KeydroidxScrollPageFragment {
         boolean enabled = KeydroidxUpdatePrefs.isAutoCheckEnabled(ctx);
         long ignoredCode = KeydroidxUpdatePrefs.getIgnoredVersionCode(ctx);
         String text = enabled
-                ? "每日检查一次，进入应用时提醒" : "已关闭（仅可手动检查）";
+                ? "每 5 天检查一次，进入应用时提醒" : "已关闭（仅可手动检查）";
         if (enabled && ignoredCode > 0) {
             text += "；已忽略版本号 " + ignoredCode;
         }

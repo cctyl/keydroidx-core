@@ -142,4 +142,12 @@ public class KeydroidxUpdateCheckerTest {
         KeydroidxUpdateConfig c = newConfig().setCurrentVersionCode(7L);
         assertEquals(7L, c.resolveCurrentVersionCode(null));
     }
+
+    @Test
+    public void checkInterval_firstInstallDueThenFiveDays() {
+        long day = 24L * 60L * 60L * 1000L;
+        assertTrue("首次安装（无记录）应立即检查", KeydroidxUpdatePrefs.isCheckDue(0L, 1000L));
+        assertFalse(KeydroidxUpdatePrefs.isCheckDue(1000L, 1000L + 4L * day));
+        assertTrue(KeydroidxUpdatePrefs.isCheckDue(1000L, 1000L + 5L * day));
+    }
 }

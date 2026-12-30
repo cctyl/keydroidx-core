@@ -1,5 +1,7 @@
 package io.github.cctyl.nokia.common.config;
 
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -35,6 +37,10 @@ import io.github.cctyl.nokia.common.log.KeydroidxLog;
  *
  * <p>变量建议使用 {@link #fetchWithDefaults(Map, Callback)} 或
  * {@link AppConfig#variable(String, String)} 读取：远端缺失或断网时自动回退到本地默认值。</p>
+ *
+ * <p>请求频率由 SDK 统一控制：成功结果（含 version_code 与全部变量）会持久化缓存，
+ * 首次安装立即请求一次，之后 5 天内所有读取（检查更新、变量读取）直接复用缓存，
+ * 不再重复请求后端；请求失败同样节流 5 天。</p>
  */
 public final class KeydroidxAppConfigClient {
 
@@ -42,6 +48,11 @@ public final class KeydroidxAppConfigClient {
     private static final int CONNECT_TIMEOUT_MS = 10_000;
     private static final int READ_TIMEOUT_MS = 10_000;
     private static final int MAX_BODY = 256 * 1024;
+
+    private static final String CACHE_PREFS = "nokia_app_config_prefs";
+    private static final String KEY_CACHE_ENTRY = "config_cache_entry";
+    /** /config 下发的缓存与请求节流间隔：5 天。 */
+    static final long CACHE_TTL_MS = 5L * 24L * 60L * 60L * 1000L;
 
     private static final ExecutorService sExecutor = Executors.newSingleThreadExecutor();
     private static volatile Handler sMainHandler;
@@ -204,8 +215,11 @@ public final class KeydroidxAppConfigClient {
 
     /**
      * 同步读取配置（阻塞当前线程，禁止在主线程调用）。
+     *
+     * <p>带 5 天缓存与请求节流：命中缓存直接返回，不发起网络请求；
+     * 未命中时请求成功后缓存，失败也记录尝试时间避免频繁重试。</p>
      */
-    public static AppConfig fetchSync(String baseUrl, String app, String tokenSecret, int timeoutMs)
+    public static synchronized AppConfig fetchSync(String baseUrl, String app, String tokenSecret, int timeoutMs)
             throws Exception {
         if (baseUrl == null || baseUrl.trim().isEmpty()) {
             throw new IllegalArgumentException("baseUrl empty");
@@ -216,6 +230,37 @@ public final class KeydroidxAppConfigClient {
         if (tokenSecret == null || tokenSecret.trim().isEmpty()) {
             throw new IllegalArgumentException("token secret empty");
         }
+        Context ctx = KeydroidxLog.getAppContext();
+        long now = System.currentTimeMillis();
+        if (ctx != null) {
+            CacheEntry cached = readCache(ctx, baseUrl, app);
+            if (cached != null && now >= cached.attemptMs
+                    && now - cached.attemptMs < CACHE_TTL_MS) {
+                if (cached.config != null) {
+                    KeydroidxLog.i(TAG, "config cache hit: app=" + app
+                            + " version_code=" + cached.config.versionCode
+                            + " variables=" + cached.config.variables.keySet());
+                    return cached.config;
+                }
+                throw new IllegalStateException("config request throttled: last attempt within 5 days");
+            }
+        }
+        try {
+            AppConfig config = doFetchSync(baseUrl, app, tokenSecret, timeoutMs);
+            if (ctx != null) {
+                writeCache(ctx, baseUrl, app, System.currentTimeMillis(), config);
+            }
+            return config;
+        } catch (Exception e) {
+            if (ctx != null) {
+                writeCache(ctx, baseUrl, app, System.currentTimeMillis(), null);
+            }
+            throw e;
+        }
+    }
+
+    private static AppConfig doFetchSync(String baseUrl, String app, String tokenSecret, int timeoutMs)
+            throws Exception {
         int timeout = timeoutMs > 0 ? timeoutMs : CONNECT_TIMEOUT_MS;
         HttpURLConnection conn = null;
         try {
@@ -252,6 +297,66 @@ public final class KeydroidxAppConfigClient {
                 } catch (Throwable ignored) {
                 }
             }
+        }
+    }
+
+    /** 持久化缓存条目：记录归属的 baseUrl/app、最近一次尝试时间与最近一次成功结果。 */
+    private static final class CacheEntry {
+        final long attemptMs;
+        final AppConfig config;
+
+        CacheEntry(long attemptMs, AppConfig config) {
+            this.attemptMs = attemptMs;
+            this.config = config;
+        }
+    }
+
+    private static CacheEntry readCache(Context context, String baseUrl, String app) {
+        try {
+            SharedPreferences sp = context.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE);
+            String raw = sp.getString(KEY_CACHE_ENTRY, null);
+            if (raw == null || raw.isEmpty()) {
+                return null;
+            }
+            JSONObject o = new JSONObject(raw);
+            if (!baseUrl.equals(o.optString("base_url", ""))
+                    || !app.equals(o.optString("app", ""))) {
+                return null;
+            }
+            long attemptMs = o.optLong("attempt_ms", 0L);
+            JSONObject cfgObj = o.optJSONObject("config");
+            AppConfig cfg = cfgObj == null ? null : parse(cfgObj.toString());
+            return new CacheEntry(attemptMs, cfg);
+        } catch (Throwable t) {
+            KeydroidxLog.w(TAG, "read config cache failed: " + t.getMessage(), t);
+            return null;
+        }
+    }
+
+    private static void writeCache(Context context, String baseUrl, String app,
+                                   long attemptMs, AppConfig config) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("base_url", baseUrl);
+            o.put("app", app);
+            o.put("attempt_ms", attemptMs);
+            if (config != null) {
+                JSONObject cfg = new JSONObject();
+                cfg.put("app", config.app);
+                cfg.put("version_code", config.versionCode == null ? JSONObject.NULL : config.versionCode);
+                JSONObject vars = new JSONObject();
+                for (Map.Entry<String, String> e : config.variables.entrySet()) {
+                    vars.put(e.getKey(), e.getValue());
+                }
+                cfg.put("variables", vars);
+                o.put("config", cfg);
+            } else {
+                o.put("config", JSONObject.NULL);
+            }
+            context.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+                    .edit().putString(KEY_CACHE_ENTRY, o.toString()).apply();
+        } catch (Throwable t) {
+            KeydroidxLog.w(TAG, "write config cache failed: " + t.getMessage(), t);
         }
     }
 

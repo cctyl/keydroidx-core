@@ -163,21 +163,22 @@ KeydroidxUpdateChecker.check(context, config, result -> {
 });
 ```
 
-## 四、自动检查更新（每日一次 + 进入应用弹窗提醒）
+## 四、自动检查更新（每 5 天一次 + 进入应用弹窗提醒）
 
 ### 1. 涉及类
 
 | 类 | 职责 |
 |---|---|
-| `KeydroidxAutoUpdateChecker` | 门面：每日节流检查 + 落「待提醒」记录 + 弹窗展示 |
-| `KeydroidxUpdatePrefs` | 持久化（SP 文件 `nokia_update_prefs`）：开关、忽略版本码、按天节流、待提醒记录 |
+| `KeydroidxAutoUpdateChecker` | 门面：每 5 天节流检查 + 落「待提醒」记录 + 弹窗展示 |
+| `KeydroidxUpdatePrefs` | 持久化（SP 文件 `nokia_update_prefs`）：开关、忽略版本码、5 天节流、待提醒记录 |
 
 ### 2. 行为规则（全部自动生效，宿主无需关心）
 
 | 层级 | 规则 |
 |---|---|
 | 检查开关 | `auto_check_enabled` **默认开启**，用户可关（关于页开关卡片 / 宿主自建设置项） |
-| 检查节流 | 一天最多成功检查一次（本地时区按天记）；失败不记当天，下次进程启动重试 |
+| 检查节流 | 首次安装立即检查一次，之后 **5 天最多检查一次**；请求失败同样记录尝试时间，5 天内不再重复请求 |
+| `/config` 缓存 | `KeydroidxAppConfigClient` 持久化缓存 `/config` 成功结果（含 `version_code` 与全部变量），5 天内检查更新与变量读取共用缓存，不重复请求 |
 | 提醒记录 | 发现新版本且未被忽略 → 存 `pending_update`（含 `version_code` / changelog / 下载地址） |
 | 弹窗节流 | **一天最多弹一次**——弹出即记当天，无论用户选更新/忽略还是 BACK 关闭 |
 | 忽略版本 | 「忽略此版本」= 该 Version Code 永不再提醒，直到出现更大的 Version Code |

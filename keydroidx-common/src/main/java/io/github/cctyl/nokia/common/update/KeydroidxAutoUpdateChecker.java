@@ -13,11 +13,11 @@ import androidx.annotation.Nullable;
 import io.github.cctyl.nokia.common.log.KeydroidxLog;
 
 /**
- * 每日一次的自动检查更新（纯逻辑 + 进入应用后的复古弹窗提醒，无通知、无 Activity 依赖的后台部分）。
+ * 每 5 天一次的自动检查更新（纯逻辑 + 进入应用后的复古弹窗提醒，无通知、无 Activity 依赖的后台部分）。
  *
  * <h3>分两步接入（宿主 Application 与主界面各一行）</h3>
  * <pre>{@code
- * // 1) Application.attachBaseContext 主进程块：每日后台检查（建议延迟数百毫秒以上）
+ * // 1) Application.attachBaseContext 主进程块：后台检查（建议延迟数百毫秒以上）
  * KeydroidxUpdateConfig config = new KeydroidxUpdateConfig(baseUrl, "myapp", tokenSecret);
  * KeydroidxAutoUpdateChecker.checkOncePerDay(this, config, 8000);
  *
@@ -28,7 +28,7 @@ import io.github.cctyl.nokia.common.log.KeydroidxLog;
  * <p>行为：</p>
  * <ul>
  *   <li>用户关闭了「自动检查更新」（见 {@link KeydroidxUpdatePrefs}）则完全静默；</li>
- *   <li>今天已成功检查过（本地时区按天记）则跳过；检查失败不记当天，下次启动再试；</li>
+ *   <li>首次安装（从未检查过）立即检查一次；之后 5 天内跳过，不发网络请求；</li>
  *   <li>发现新版本且未被用户忽略 → 存「待提醒」记录，等宿主主界面调用
  *       {@link #showPendingUpdateDialog} 弹窗；</li>
  *   <li>弹窗每天最多一次：弹出当天（含用户 BACK 关闭）不再重弹，次日恢复；</li>
@@ -50,18 +50,19 @@ public final class KeydroidxAutoUpdateChecker {
     private KeydroidxAutoUpdateChecker() {
     }
 
-    // ───────────────────────── 第一步：每日后台检查 ─────────────────────────
+    // ───────────────────────── 第一步：周期后台检查 ─────────────────────────
 
     /**
-     * 每日一次自动检查（立即执行）。
-     * 内部依次做：开关检查 → 当天是否已查过 → 异步请求 → 新版本写「待提醒」记录。
+     * 每 5 天一次自动检查（立即执行）。
+     * 内部依次做：开关检查 → 是否已满 5 天 → 异步请求 → 新版本写「待提醒」记录。
+     * 方法名保留兼容旧接入方，实际频率由 SDK 统一控制为 5 天。
      */
     public static void checkOncePerDay(Context context, KeydroidxUpdateConfig config) {
         checkOncePerDay(context, config, 0L);
     }
 
     /**
-     * 每日一次自动检查（延迟 {@code delayMs} 毫秒执行，建议宿主传入数百毫秒以上，
+     * 每 5 天一次自动检查（延迟 {@code delayMs} 毫秒执行，建议宿主传入数百毫秒以上，
      * 避开 Application 冷启动关键路径；节流判断在延迟执行时才做）。
      */
     public static void checkOncePerDay(Context context, final KeydroidxUpdateConfig config, long delayMs) {
@@ -106,8 +107,8 @@ public final class KeydroidxAutoUpdateChecker {
             KeydroidxLog.d(TAG, "auto check disabled by user, skip");
             return;
         }
-        if (KeydroidxUpdatePrefs.isCheckedToday(app)) {
-            KeydroidxLog.d(TAG, "already checked today, skip");
+        if (!KeydroidxUpdatePrefs.isCheckDue(app)) {
+            KeydroidxLog.d(TAG, "already checked within 5 days, skip");
             return;
         }
         KeydroidxUpdateChecker.check(app, config, new KeydroidxUpdateChecker.Callback() {
@@ -116,16 +117,14 @@ public final class KeydroidxAutoUpdateChecker {
                 if (result == null) {
                     return;
                 }
+                // 无论成功失败都记录本次尝试时间：失败时也避免每次启动都重复请求后端
+                KeydroidxUpdatePrefs.markChecked(app);
                 if (result.status == KeydroidxUpdateResult.Status.UPDATE_AVAILABLE
                         && result.info != null) {
-                    // 成功拿到远端版本 → 记今天已查
-                    KeydroidxUpdatePrefs.markCheckedToday(app);
                     stashPending(app, result.info);
                 } else if (result.status == KeydroidxUpdateResult.Status.UP_TO_DATE) {
-                    KeydroidxUpdatePrefs.markCheckedToday(app);
                     KeydroidxLog.d(TAG, "auto check: up to date");
                 } else {
-                    // 失败不记当天：下次进程启动再重试
                     KeydroidxLog.w(TAG, "auto check failed: " + result.error);
                 }
             }
