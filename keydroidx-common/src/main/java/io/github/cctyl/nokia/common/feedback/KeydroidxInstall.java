@@ -110,8 +110,9 @@ public final class KeydroidxInstall {
                 return;
             }
 
-            String lastId = prefs(context).getString(KEY_LAST_ANDROID_ID, null);
-            String lastVer = prefs(context).getString(KEY_LAST_VERSION, null);
+            android.content.SharedPreferences sp = prefs(context);
+            String lastId = sp.getString(KEY_LAST_ANDROID_ID, null);
+            String lastVer = sp.getString(KEY_LAST_VERSION, null);
             // 同一台设备、同一版本已上报过 → 跳过
             if (deviceId.equals(lastId) && cfg.appVersion.equals(lastVer)) {
                 return;
@@ -146,7 +147,12 @@ public final class KeydroidxInstall {
     }
 
     private static android.content.SharedPreferences prefs(Context context) {
-        return context.getApplicationContext()
-                .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        // 部分 4.4 ROM 上 getApplicationContext() 可能返回 null（Application 未 attach 完成或 ROM 缺陷），
+        // 直接链式调用会抛 NPE，这里为 null 时回退到调用方传入的 context
+        Context c = context.getApplicationContext();
+        if (c == null) {
+            c = context;
+        }
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 }
