@@ -35,3 +35,4 @@ feedback_priv.key
 
 # Gateway token generation implementation (private, not tracked; use TokenProvider.java.example)
 keydroidx-common/src/main/java/io/github/cctyl/nokia/common/feedback/TokenProvider.java
+.ai-team
